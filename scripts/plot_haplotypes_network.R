@@ -7,6 +7,7 @@ library(vcfR)
 library(tools)
 library(networkD3)
 library(htmlwidgets)
+library(stringr)
 
 # Usage:
 #   Rscript plot_haplotypes_network.R [vcf_file] [gff_dir] [output_prefix] [top_n] [recombination_threshold]
@@ -241,17 +242,21 @@ build_interactive_allele_network <- function(graph) {
 # build allele network for two generations at a time, don't need to over complicate it. Can detect mutations and recombination in generation N based on generation N-1
 # TODO use source_populations to identify migrants, can then label recombinant and de novo mutations
 build_allele_network <- function(sample_meta, generation_num, population_num) {
+  # get minimum generation for this population number
+  min_gen <- min(sample_meta$generation[sample_meta$population_id == population_num])
+  
+  # sample metadata for previous and current generation
   subset_sample_meta <- subset(sample_meta, (generation == generation_num | generation == generation_num - 1) & population_id == population_num) 
   
   nodes <- subset_sample_meta %>%
     mutate(mut_sig = mut_sig) %>%
-    group_by(population_id, generation, mut_sig, source_populations, migrant) %>%
+    group_by(population_id, generation, mut_sig, source_populations, migrant, type) %>%
     summarise(
       count = n(),
       genome_ids = paste(sort(genome_id), collapse = ","),
       .groups = "drop"
     ) %>%
-    arrange(population_id, generation, mut_sig, source_populations, migrant) %>%
+    arrange(population_id, generation, mut_sig, source_populations, migrant, type) %>%
     mutate(name = paste0("node_", row_number())) %>%
     select(name, everything())
   mutations <- lapply(nodes$mut_sig, function(sig) {
@@ -263,7 +268,6 @@ build_allele_network <- function(sample_meta, generation_num, population_num) {
   {
     previous <- which(nodes$generation == generation_num - 1L)
     current <- which(nodes$generation == generation_num)
-    if (length(previous) == 0L) next
     
     previous_snps <- unlist(mutations[previous], use.names = FALSE)
     previous_index <- split(rep(previous, lengths(mutations[previous])), previous_snps)
@@ -325,26 +329,60 @@ build_allele_network <- function(sample_meta, generation_num, population_num) {
         unique_contributors[which.max(lengths(mutations[parents]))] <- TRUE
       }
       
-      parent_lineages <- FALSE
+      parent_lineages <- NULL
+      parent_types <- NULL
+      parent_haplotypes <- NULL
       if (sum(unique_contributors) > 0) {
         parent_ids[i] <- list(nodes$genome_ids[parents[unique_contributors]])
         parent_lineages <- nodes$migrant[parents[unique_contributors]]
+        parent_types <- nodes$type[parents[unique_contributors]]
+        parent_haplotypes <- mutations[parents[unique_contributors]]
       }
       migrant[i] <- is_migrant || any(parent_lineages)
       
-      types[i] <- if (sum(unique_contributors) >= 2L) "recombinant" else "mutant"
+      tmp_type <- if (sum(unique_contributors) >= 2L) "recombinant" else "mutant"
       
       # now assign final type. Logic is
-      # if no mutations -> reference
-      # if found at first generation of population split in new population -> founder
-      # if is_migrant, means it has arisen previously in previous generation -> migrant
-      # if !is_migrant, has one parent which is not migrant -> mutant
-      # if !is_migrant, and has two or more parents which are not migrants -> extant-recombinant
-      # if !is_migrant, has two or more parents, some but not all are migrants -> migrant-extant-recombinant
-      # if !is_migrant, has two or more parents, all of which are migrants -> migrant-recombinant
-      # need to track recombinant lineages, therefore if any of previous ancestors are recombinant -> X-recombinant-mutant
-      
-      # TODO add new type logic
+      if (length(current_haplotype) == 0L) {
+        # if no mutations -> reference
+        types[i] <- "reference"
+      } else if (nodes$generation[i] == min_gen) {
+        # if found at first generation of population split in new population -> founder 
+        types[i] <- "founder"
+      } else if (is_migrant) {
+        # if is_migrant, means it has arisen previously in previous generation -> migrant
+        types[i] <- "migrant"
+      } else if (!is_migrant & tmp_type == "mutant" & sum(parent_lineages) == 0) {
+        # if !is_migrant, has one parent which is not migrant -> mutant
+        types[i] <- "mutant"
+        
+        # if any of previous ancestors are recombinant -> X-recombinant-mutant
+        if (length(parent_types) != 0) {
+          if (str_detect(parent_types[1], "recombinant", negate = FALSE)) {
+            # determine if signature is identical 
+            if (length(union(setdiff(current_haplotype, parent_haplotypes[[1]]), setdiff(parent_haplotypes[[1]], current_haplotype))) != 0) {
+              # mutant prevent doubling up of mutant strings
+              types[i] <- paste0(str_remove(parent_types[1], "-mutant"), "-mutant")
+            } else {
+              # identical to previous, take previous name
+              types[i] <- parent_types[1]
+            }
+          }
+        }
+      } else if (!is_migrant & tmp_type == "mutant" & sum(parent_lineages) > 0) {
+        # not a migrant but parent is migrant -> migrant-mutant
+        #TODO implement this logic
+        
+      } else if (!is_migrant & tmp_type == "recombinant" & sum(parent_lineages) == 0) {
+        # if !is_migrant, and has two or more parents which are not migrants -> extant-recombinant
+        types[i] <- "extant-recombinant"
+      } else if (!is_migrant & tmp_type == "recombinant" & (sum(parent_lineages) != 0 & sum(parent_lineages) != length(parent_lineages))) {
+        # if !is_migrant, has two or more parents, some but not all are migrants -> migrant-extant-recombinant
+        types[i] <- "migrant-extant-recombinant"
+      } else if (!is_migrant & tmp_type == "recombinant" & (sum(parent_lineages) != 0 & sum(parent_lineages) == length(parent_lineages))) {
+        # if !is_migrant, has two or more parents, all of which are migrants -> migrant-recombinant
+        types[i] <- "migrant-recombinant"
+      }
     }
   }
   igraph::V(graph)$type <- types
@@ -394,7 +432,7 @@ origins <- sample_meta %>%
 origin_index <- match(sample_meta$mut_sig, origins$mut_sig)
 sample_meta$source_populations <- origins$population_id[origin_index]
 
-for (population_id in seq(0, max(unique(sample_meta$population_id) + 1))) {
+for (population_id in seq(0, max(unique(sample_meta$population_id)))) {
   min_gen <- min(sample_meta$generation[sample_meta$population_id == population_id])
   max_gen <- max(sample_meta$generation[sample_meta$population_id == population_id])
   for (generation in seq(min_gen, max_gen)) {
