@@ -334,8 +334,8 @@ build_allele_network <- function(sample_meta, generation_num, population_num) {
       parent_haplotypes <- NULL
       if (sum(unique_contributors) > 0) {
         parent_ids[i] <- list(nodes$genome_ids[parents[unique_contributors]])
-        parent_lineages <- nodes$migrant[parents[unique_contributors]]
         parent_types <- nodes$type[parents[unique_contributors]]
+        parent_lineages <- grepl("migrant", parent_types)
         parent_haplotypes <- mutations[parents[unique_contributors]]
       }
       migrant[i] <- is_migrant || any(parent_lineages)
@@ -352,13 +352,13 @@ build_allele_network <- function(sample_meta, generation_num, population_num) {
       } else if (is_migrant) {
         # if is_migrant, means it has arisen previously in previous generation -> migrant
         types[i] <- "migrant"
-      } else if (!is_migrant & tmp_type == "mutant" & sum(parent_lineages) == 0) {
+      } else if (!is_migrant & tmp_type == "mutant") {
         # if !is_migrant, has one parent which is not migrant -> mutant
         types[i] <- "mutant"
         
-        # if any of previous ancestors are recombinant -> X-recombinant-mutant
+        # if any of previous ancestors are recombinant/mutant -> X-mutant
         if (length(parent_types) != 0) {
-          if (str_detect(parent_types[1], "recombinant", negate = FALSE)) {
+          if (str_detect(parent_types[1], "recombinant", negate = FALSE) | str_detect(parent_types[1], "migrant", negate = FALSE)) {
             # determine if signature is identical 
             if (length(union(setdiff(current_haplotype, parent_haplotypes[[1]]), setdiff(parent_haplotypes[[1]], current_haplotype))) != 0) {
               # mutant prevent doubling up of mutant strings
@@ -369,10 +369,6 @@ build_allele_network <- function(sample_meta, generation_num, population_num) {
             }
           }
         }
-      } else if (!is_migrant & tmp_type == "mutant" & sum(parent_lineages) > 0) {
-        # not a migrant but parent is migrant -> migrant-mutant
-        #TODO implement this logic
-        
       } else if (!is_migrant & tmp_type == "recombinant" & sum(parent_lineages) == 0) {
         # if !is_migrant, and has two or more parents which are not migrants -> extant-recombinant
         types[i] <- "extant-recombinant"
