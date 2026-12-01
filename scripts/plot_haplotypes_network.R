@@ -16,7 +16,8 @@ library(stringr)
 #   vcf_file                – path to VCF/VCF.gz file
 #   gff_dir                 – directory containing GFF files
 #   output_prefix           – prefix for output files       (default: haplotypes)
-#   top_n                   - Number of top-changing haplotypes to return. 0 keeps all.
+#   top_n                   - Number of top-changing haplotypes per type in the
+#                             frequency plot. 0 keeps all; composition plots keep all.
 #   recombination_threshold - accepted for compatibility; network classification uses
 #                             shared alleles rather than this threshold.
 #
@@ -466,22 +467,18 @@ resolve_node_refs <- function(refs, values) {
   paste(result, collapse = ",")
 }
 
-count_by_profile <- sample_meta %>%
-  mutate(mut_sig = vapply(mut_sig, normalise_profile, character(1L))) %>%
-  group_by(population_id, generation, mut_sig) %>%
-  summarise(count = n(), .groups = "drop")
-
 hap_data <- sample_meta %>%
-  left_join(count_by_profile, by = c("population_id", "generation", "mut_sig")) %>%
+  mutate(
+    profile_str = ifelse(mut_sig == "", "NA", mut_sig),
+    parents = vapply(parent_ids, resolve_node_refs, character(1L), values = node_labels)
+  ) %>%
+  group_by(population_id, generation, haplotype_id, base_haplotype_id, profile_str,
+           type, parents, source_populations) %>%
+  summarise(count = n(), sel_coeff = mean(sel_coeff, na.rm = TRUE), .groups = "drop") %>%
   group_by(population_id, generation) %>%
   mutate(freq = count / sum(count)) %>%
   ungroup() %>%
-  mutate(
-    profile_str = ifelse(mut_sig == "", "NA", mut_sig),
-    parents = vapply(parent_ids, resolve_node_refs, character(1L), values = node_labels),
-  ) %>%
-  select(population_id, generation, haplotype_id, base_haplotype_id, profile_str,
-         freq, type, parents, sel_coeff, source_populations)
+  select(-count)
 
 hap_summary <- hap_data %>%
   group_by(population_id, haplotype_id, type, profile_str) %>%
@@ -504,6 +501,7 @@ hap_data <- hap_data %>%
   fill(type, base_haplotype_id, profile_str, sel_coeff, .direction = "downup") %>%
   ungroup()
 
+hap_lines <- hap_data
 if (top_n > 0L) {
   top_haps <- hap_data %>%
     arrange(population_id, haplotype_id, generation) %>%
@@ -512,7 +510,7 @@ if (top_n > 0L) {
     group_by(population_id, type) %>%
     slice_max(max_val, n = top_n, with_ties = FALSE) %>%
     ungroup()
-  hap_data <- hap_data %>% semi_join(top_haps, by = c("population_id", "haplotype_id"))
+  hap_lines <- hap_data %>% semi_join(top_haps, by = c("population_id", "haplotype_id"))
 }
 
 type_stack_order <- c(
@@ -528,6 +526,7 @@ hap_id_levels <- hap_data %>%
   distinct(haplotype_id) %>%
   pull(haplotype_id)
 hap_data <- hap_data %>% mutate(haplotype_id = factor(haplotype_id, levels = hap_id_levels))
+hap_lines <- hap_lines %>% mutate(haplotype_id = factor(haplotype_id, levels = hap_id_levels))
 
 type_colour_values <- c(
   reference = "#3C5488FF", founder = "#4DBBD5", mutant = "#E64B35",
@@ -557,7 +556,7 @@ add_facets <- function(p) {
 base_theme <- theme_light(base_size = 11) +
   theme(panel.grid = element_blank(), strip.text = element_text(face = "bold"))
 
-p_lines <- ggplot(hap_data, aes(x = generation, y = freq, colour = type,
+p_lines <- ggplot(hap_lines, aes(x = generation, y = freq, colour = type,
                                 group = interaction(haplotype_id, population_id))) +
   geom_line(alpha = 0.8) +
   labs(x = "Generation", y = "Haplotype frequency", colour = "Haplotype") +
@@ -568,7 +567,7 @@ ggsave(paste0(outpref, "_haplotype_freq.pdf"), plot = add_facets(p_lines), width
 p_area <- ggplot(hap_data, aes(x = generation, y = freq, fill = type, group = haplotype_id)) +
   geom_area(position = "stack", colour = NA, alpha = 0.8) +
   labs(x = "Generation", y = "Cumulative haplotype frequency", fill = "Haplotype") +
-  scale_y_continuous(limits = c(0, 1)) +
+  coord_cartesian(ylim = c(0, 1)) +
   scale_fill_manual(values = type_colour_values, name = "Haplotype") + base_theme
 ggsave(paste0(outpref, "_haplotype_composition.pdf"), plot = add_facets(p_area), width = 8, height = 6)
 
@@ -576,7 +575,7 @@ p_hap <- ggplot(hap_data, aes(x = generation, y = freq, fill = base_haplotype_id
                               group = haplotype_id)) +
   geom_area(position = "stack", colour = NA, alpha = 0.8) +
   labs(x = "Generation", y = "Cumulative haplotype frequency", fill = "Haplotype ID") +
-  scale_y_continuous(limits = c(0, 1)) + base_theme
+  coord_cartesian(ylim = c(0, 1)) + base_theme
 ggsave(paste0(outpref, "_per_haplotype_composition.pdf"), plot = add_facets(p_hap), width = 8, height = 6)
 
 p_sel <- ggplot(hap_data, aes(x = generation, y = freq, fill = sel_coeff, colour = sel_coeff,
@@ -588,7 +587,7 @@ p_sel <- ggplot(hap_data, aes(x = generation, y = freq, fill = sel_coeff, colour
                                                 names(type_pattern_values)),
                               name = "Haplotype type") +
   labs(x = "Generation", y = "Cumulative haplotype frequency", fill = "Selection coefficient") +
-  scale_y_continuous(limits = c(0, 1)) + base_theme
+  coord_cartesian(ylim = c(0, 1)) + base_theme
 ggsave(paste0(outpref, "_sel_coeff_composition.pdf"), plot = add_facets(p_sel), width = 8, height = 6)
 
 #TESTING
