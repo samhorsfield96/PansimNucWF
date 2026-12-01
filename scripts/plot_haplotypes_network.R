@@ -527,6 +527,11 @@ hap_id_levels <- hap_data %>%
   pull(haplotype_id)
 hap_data <- hap_data %>% mutate(haplotype_id = factor(haplotype_id, levels = hap_id_levels))
 hap_lines <- hap_lines %>% mutate(haplotype_id = factor(haplotype_id, levels = hap_id_levels))
+hap_area_data <- hap_data %>%
+  group_by(population_id, haplotype_id) %>%
+  complete(generation = unique(generation), type = unique(type), fill = list(freq = 0)) %>%
+  fill(base_haplotype_id, profile_str, sel_coeff, .direction = "downup") %>%
+  ungroup()
 
 type_colour_values <- c(
   reference = "#3C5488FF", founder = "#4DBBD5", mutant = "#E64B35",
@@ -564,7 +569,8 @@ p_lines <- ggplot(hap_lines, aes(x = generation, y = freq, colour = type,
   scale_colour_manual(values = type_colour_values, name = "Haplotype") + base_theme
 ggsave(paste0(outpref, "_haplotype_freq.pdf"), plot = add_facets(p_lines), width = 8, height = 6)
 
-p_area <- ggplot(hap_data, aes(x = generation, y = freq, fill = type, group = haplotype_id)) +
+p_area <- ggplot(hap_area_data, aes(x = generation, y = freq, fill = type,
+                                     group = interaction(haplotype_id, type))) +
   geom_area(position = "stack", colour = NA, alpha = 0.8) +
   labs(x = "Generation", y = "Cumulative haplotype frequency", fill = "Haplotype") +
   coord_cartesian(ylim = c(0, 1)) +
@@ -578,8 +584,9 @@ p_hap <- ggplot(hap_data, aes(x = generation, y = freq, fill = base_haplotype_id
   coord_cartesian(ylim = c(0, 1)) + base_theme
 ggsave(paste0(outpref, "_per_haplotype_composition.pdf"), plot = add_facets(p_hap), width = 8, height = 6)
 
-p_sel <- ggplot(hap_data, aes(x = generation, y = freq, fill = sel_coeff, colour = sel_coeff,
-                              pattern = type, pattern_colour = type, group = haplotype_id)) +
+p_sel <- ggplot(hap_area_data, aes(x = generation, y = freq, fill = sel_coeff, colour = sel_coeff,
+                                   pattern = type, pattern_colour = type,
+                                   group = interaction(haplotype_id, type))) +
   geom_area_pattern(position = "stack", colour = NA, alpha = 0.8, pattern_density = 0.35,
                     pattern_spacing = 0.025, pattern_fill = NA) +
   scale_pattern_manual(values = type_pattern_values, name = "Haplotype type") +
