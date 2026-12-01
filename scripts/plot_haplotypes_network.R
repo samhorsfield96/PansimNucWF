@@ -543,11 +543,11 @@ type_colour_values <- c(
   "migrant-recombinant-mutant" = "#6a3d9a", unresolved = "grey70"
 )
 type_pattern_values <- c(
-  reference = "none", founder = "none", mutant = "regular_polygon",
+  reference = "none", founder = "none", mutant = "pch",
   migrant = "circle", "migrant-mutant" = "circle",
   "extant-recombinant" = "crosshatch", "extant-recombinant-mutant" = "crosshatch",
-  "migrant-extant-recombinant" = "weave",
-  "migrant-extant-recombinant-mutant" = "weave",
+  "migrant-extant-recombinant" = "wave",
+  "migrant-extant-recombinant-mutant" = "wave",
   "migrant-recombinant" = "stripe", "migrant-recombinant-mutant" = "stripe",
   unresolved = "none"
 )
@@ -588,7 +588,8 @@ p_sel <- ggplot(hap_area_data, aes(x = generation, y = freq, fill = sel_coeff, c
                                    pattern = type, pattern_colour = type,
                                    group = interaction(haplotype_id, type))) +
   geom_area_pattern(position = "stack", colour = NA, alpha = 0.8, pattern_density = 0.35,
-                    pattern_spacing = 0.025, pattern_fill = NA) +
+                    pattern_spacing = 0.025, pattern_frequency = 10, pattern_shape = 4,
+                    pattern_fill = NA) +
   scale_pattern_manual(values = type_pattern_values, breaks = type_stack_order, name = "Haplotype type") +
   scale_pattern_colour_manual(values = setNames(rep("grey30", length(type_pattern_values)),
                                                 names(type_pattern_values)),
