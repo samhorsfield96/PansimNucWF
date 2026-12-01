@@ -27,11 +27,13 @@ library(stringr)
 
 args    <- commandArgs(trailingOnly = TRUE)
 args    <- args[!grepl("^--", args)]
-vcf_file <- if (length(args) >= 1) args[1] else stop("VCF file path required as first argument")
+#vcf_file <- if (length(args) >= 1) args[1] else stop("VCF file path required as first argument")
 gff_dir <- if (length(args) >= 2) args[2] else "."
 outpref  <- if (length(args) >= 3) args[3] else "haplotypes"
-top_n    <- if (length(args) >= 4) as.integer(args[4]) else 5L
+top_n    <- if (length(args) >= 4) as.integer(args[4]) else 0
 recombination_threshold <- if (length(args) >= 5) as.numeric(args[5]) else 1.0
+
+vcf_file <- "/Users/samhorsfield/Software/PansimNucWF/scripts/test_scripts/haplotype_classifications.vcf"
 
 # ── Parse sample names → population_id / generation / genome_id ──────────────
 
@@ -354,15 +356,15 @@ build_allele_network <- function(sample_meta, generation_num, population_num) {
         
         # if any of previous ancestors are recombinant/mutant -> X-mutant
         if (length(parent_types) != 0) {
-          if (str_detect(parent_types[1], "recombinant", negate = FALSE) | str_detect(parent_types[1], "migrant", negate = FALSE)) {
-            # determine if signature is identical 
-            if (length(union(setdiff(current_haplotype, parent_haplotypes[[1]]), setdiff(parent_haplotypes[[1]], current_haplotype))) != 0) {
-              # mutant prevent doubling up of mutant strings
+          # determine if identical
+          if (length(union(setdiff(current_haplotype, parent_haplotypes[[1]]), setdiff(parent_haplotypes[[1]], current_haplotype))) != 0) {
+            if (str_detect(parent_types[1], "recombinant", negate = FALSE) | str_detect(parent_types[1], "migrant", negate = FALSE)) {
+              # remove mutant prevent doubling up of mutant strings
               types[i] <- paste0(str_remove(parent_types[1], "-mutant"), "-mutant")
-            } else {
-              # identical to previous, take previous name
-              types[i] <- parent_types[1]
             }
+          } else {
+            # identical to previous, take previous name
+            types[i] <- parent_types[1]
           }
         }
       } else if (!is_migrant & tmp_type == "recombinant" & sum(parent_lineages) == 0) {
