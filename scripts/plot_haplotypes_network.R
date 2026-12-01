@@ -27,14 +27,11 @@ library(stringr)
 
 args    <- commandArgs(trailingOnly = TRUE)
 args    <- args[!grepl("^--", args)]
-#vcf_file <- if (length(args) >= 1) args[1] else stop("VCF file path required as first argument")
+vcf_file <- if (length(args) >= 1) args[1] else stop("VCF file path required as first argument")
 gff_dir <- if (length(args) >= 2) args[2] else "."
 outpref  <- if (length(args) >= 3) args[3] else "haplotypes"
 top_n    <- if (length(args) >= 4) as.integer(args[4]) else 5L
 recombination_threshold <- if (length(args) >= 5) as.numeric(args[5]) else 1.0
-
-vcf_file <- "/Users/samhorsfield/Software/PansimNuc_analysis/laplace_selection_mean0_scale0.1_w_recombination_mig_0.1_N50_Gen50_mu1-e6/PansimNucWF/variants/filtered_variants_refgt.vcf.gz"
-gff_dir <-  "/Users/samhorsfield/Software/PansimNuc_analysis/laplace_selection_mean0_scale0.1_w_recombination_mig_0.1_N50_Gen50_mu1-e6"
 
 # ── Parse sample names → population_id / generation / genome_id ──────────────
 
@@ -383,10 +380,11 @@ build_allele_network <- function(sample_meta, generation_num, population_num) {
   igraph::V(graph)$type <- types
   igraph::V(graph)$migrant <- migrant
   igraph::V(graph)$parent_ids <- parent_ids
-  interactive_network <- build_interactive_allele_network(graph)
   
-  htmlwidgets::saveWidget(interactive_network, file = paste0(outpref, "_allele_network.html"),
-                          selfcontained = FALSE)
+  #TESTING
+  # interactive_network <- build_interactive_allele_network(graph)
+  # htmlwidgets::saveWidget(interactive_network, file = paste0(outpref, "_allele_network.html"),
+  #                         selfcontained = FALSE)
   
   network_haplotypes <- igraph::as_data_frame(graph, what = "vertices")
 
@@ -515,9 +513,12 @@ if (top_n > 0L) {
   hap_data <- hap_data %>% semi_join(top_haps, by = c("population_id", "haplotype_id"))
 }
 
-type_stack_order <- c("reference", "founder", "mutant", "recombinant", "migrant",
-                      "migrant-recombinant", "migrant-de-novo", "migrant-recombinant-de-novo",
-                      "unresolved")
+type_stack_order <- c(
+  "reference", "founder", "mutant", "migrant", "migrant-mutant",
+  "extant-recombinant", "extant-recombinant-mutant",
+  "migrant-extant-recombinant", "migrant-extant-recombinant-mutant",
+  "migrant-recombinant", "migrant-recombinant-mutant", "unresolved"
+)
 hap_id_levels <- hap_data %>%
   distinct(haplotype_id, type) %>%
   mutate(type = factor(type, levels = type_stack_order)) %>%
@@ -528,14 +529,21 @@ hap_data <- hap_data %>% mutate(haplotype_id = factor(haplotype_id, levels = hap
 
 type_colour_values <- c(
   reference = "#3C5488FF", founder = "#4DBBD5", mutant = "#E64B35",
-  recombinant = "#00A087", migrant = "#F39B7FFF",
-  "migrant-recombinant" = "#7E6148FF", "migrant-de-novo" = "#8491B4FF",
-  "migrant-recombinant-de-novo" = "#B09C85FF", unresolved = "grey70"
+  migrant = "#F39B7FFF", "migrant-mutant" = "#8491B4FF",
+  "extant-recombinant" = "#00A087", "extant-recombinant-mutant" = "#00A087",
+  "migrant-extant-recombinant" = "#7E6148FF",
+  "migrant-extant-recombinant-mutant" = "#7E6148FF",
+  "migrant-recombinant" = "#7E6148FF",
+  "migrant-recombinant-mutant" = "#B09C85FF", unresolved = "grey70"
 )
 type_pattern_values <- c(
-  reference = "none", founder = "none", mutant = "stripe", recombinant = "crosshatch",
-  migrant = "circle", "migrant-recombinant" = "weave", "migrant-de-novo" = "wave",
-  "migrant-recombinant-de-novo" = "stripe", unresolved = "none"
+  reference = "none", founder = "none", mutant = "stripe",
+  migrant = "circle", "migrant-mutant" = "wave",
+  "extant-recombinant" = "crosshatch", "extant-recombinant-mutant" = "stripe",
+  "migrant-extant-recombinant" = "weave",
+  "migrant-extant-recombinant-mutant" = "stripe",
+  "migrant-recombinant" = "weave", "migrant-recombinant-mutant" = "stripe",
+  unresolved = "none"
 )
 add_facets <- function(p) {
   if (length(unique(hap_data$population_id)) > 1L) {
@@ -582,23 +590,28 @@ p_sel <- ggplot(hap_data, aes(x = generation, y = freq, fill = sel_coeff, colour
 ggsave(paste0(outpref, "_sel_coeff_composition.pdf"), plot = add_facets(p_sel), width = 8, height = 6)
 
 #TESTING
-network_nodes <- igraph::as_data_frame(allele_network, what = "vertices")
-network_nodes$plot_row <- ave(seq_len(nrow(network_nodes)), network_nodes$generation,
-                              FUN = seq_along)
-network_layout <- cbind(network_nodes$generation, network_nodes$plot_row)
-type_colours <- c(founder = "grey70", mutant = "steelblue",
-                  recombinant = "tomato", unresolved = "orange",
-                  migrant = "purple", `migrant-de-novo` = "darkgreen",
-                  `migrant-recombinant` = "brown")
- 
-plot(
-  allele_network, layout = network_layout,
-  vertex.color = type_colours[network_nodes$type],
-  vertex.size = 10 + 3 * sqrt(network_nodes$count),
-  vertex.label = paste0("P", network_nodes$population_id, " n=", network_nodes$count),
-  vertex.label.cex = 0.6,
-  edge.arrow.size = 0.3,
-  main = "Shared alternate alleles between consecutive generations"
-)
+# network_nodes <- igraph::as_data_frame(allele_network, what = "vertices")
+# network_nodes$plot_row <- ave(seq_len(nrow(network_nodes)), network_nodes$generation,
+#                               FUN = seq_along)
+# network_layout <- cbind(network_nodes$generation, network_nodes$plot_row)
+# type_colours <- c(
+#   reference = "#3C5488FF", founder = "grey70", mutant = "steelblue",
+#   unresolved = "orange",
+#   migrant = "purple", `migrant-mutant` = "darkgreen",
+#   `extant-recombinant` = "tomato", `extant-recombinant-mutant` = "tomato",
+#   `migrant-extant-recombinant` = "brown",
+#   `migrant-extant-recombinant-mutant` = "brown",
+#   `migrant-recombinant` = "brown", `migrant-recombinant-mutant` = "brown"
+# )
+#  
+# plot(
+#   allele_network, layout = network_layout,
+#   vertex.color = type_colours[network_nodes$type],
+#   vertex.size = 10 + 3 * sqrt(network_nodes$count),
+#   vertex.label = paste0("P", network_nodes$population_id, " n=", network_nodes$count),
+#   vertex.label.cex = 0.6,
+#   edge.arrow.size = 0.3,
+#   main = "Shared alternate alleles between consecutive generations"
+# )
 
 
