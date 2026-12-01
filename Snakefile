@@ -31,7 +31,7 @@ if PLOT_HAPLOTYPES:
     HAPLOTYPE_PDF_PATH=f"{OUTPUT_DIR}/pegas/haplotype_network.pdf"
 
 if IS_SIMULATED:
-    PLOT_HAPLOTYPES_SCRIPT = os.path.join(workflow.basedir, "scripts/plot_haplotypes.R")
+    PLOT_HAPLOTYPES_SCRIPT = os.path.join(workflow.basedir, "scripts/plot_haplotypes_network.R")
     PLOT_TE_SCRIPT = os.path.join(workflow.basedir, "scripts/plot_te_copy_numbers.R")
     PLOT_SV_SCRIPT = os.path.join(workflow.basedir, "scripts/plot_sv.R")
     PLOT_DFE_SCRIPT = os.path.join(workflow.basedir, "scripts/print_DFEs.R")
