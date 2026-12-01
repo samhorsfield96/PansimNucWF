@@ -27,7 +27,7 @@ library(stringr)
 
 args    <- commandArgs(trailingOnly = TRUE)
 args    <- args[!grepl("^--", args)]
-vcf_file <- if (length(args) >= 1) args[1] else stop("VCF file path required as first argument")
+#vcf_file <- if (length(args) >= 1) args[1] else stop("VCF file path required as first argument")
 gff_dir <- if (length(args) >= 2) args[2] else "."
 outpref  <- if (length(args) >= 3) args[3] else "haplotypes"
 top_n    <- if (length(args) >= 4) as.integer(args[4]) else 5L
@@ -240,7 +240,6 @@ build_interactive_allele_network <- function(graph) {
 }
 
 # build allele network for two generations at a time, don't need to over complicate it. Can detect mutations and recombination in generation N based on generation N-1
-# TODO use source_populations to identify migrants, can then label recombinant and de novo mutations
 build_allele_network <- function(sample_meta, generation_num, population_num) {
   # get minimum generation for this population number
   min_gen <- min(sample_meta$generation[sample_meta$population_id == population_num])
@@ -253,7 +252,7 @@ build_allele_network <- function(sample_meta, generation_num, population_num) {
     group_by(population_id, generation, mut_sig, source_populations, migrant, type) %>%
     summarise(
       count = n(),
-      genome_ids = paste(sort(genome_id), collapse = ","),
+      genome_ids = paste(sort(paste(population_id, generation, genome_id, sep = ":")), collapse = ","),
       .groups = "drop"
     ) %>%
     arrange(population_id, generation, mut_sig, source_populations, migrant, type) %>%
@@ -436,59 +435,53 @@ for (population_id in seq(0, max(unique(sample_meta$population_id)))) {
   }
 }
 
-#TODO need to work out why parent lineages not working for recombinants and why second population not iterated over
-
-allele_network <- build_allele_network(sample_meta)
-saveRDS(allele_network, paste0(outpref, "_allele_network.rds"))
-
-network_haplotypes <- igraph::as_data_frame(allele_network, what = "vertices")
-global_profiles <- network_haplotypes %>%
-  arrange(generation, population_id, profile) %>%
-  distinct(profile, .keep_all = TRUE) %>%
+global_profiles <- sample_meta %>%
+  arrange(generation, population_id, mut_sig) %>%
+  distinct(mut_sig, .keep_all = TRUE) %>%
   mutate(
     prefix = case_when(
-      profile == "" ~ "REF",
+      mut_sig == "" ~ "REF",
       grepl("recombinant", type, fixed = TRUE) ~ "R",
       TRUE ~ "M"
     ),
     number = ave(seq_along(prefix), prefix, FUN = seq_along),
     base_haplotype_id = ifelse(prefix == "REF", prefix, paste0(prefix, number))
   ) %>%
-  select(profile, base_haplotype_id)
-network_haplotypes <- network_haplotypes %>%
-  left_join(global_profiles, by = "profile") %>%
+  select(mut_sig, base_haplotype_id)
+sample_meta <- sample_meta %>%
+  left_join(global_profiles, by = "mut_sig") %>%
   mutate(haplotype_id = paste0("P", population_id, base_haplotype_id))
+sample_meta$name <- paste(sample_meta$population_id, sample_meta$generation, sample_meta$genome_id, sep = ":")
 
-node_labels <- setNames(network_haplotypes$haplotype_id, network_haplotypes$name)
-node_populations <- setNames(as.character(network_haplotypes$population_id), network_haplotypes$name)
+# get association between genome ids and new labels
+node_labels <- setNames(sample_meta$haplotype_id, sample_meta$name)
+
+# create summary file with counts and assigned parental ids
 resolve_node_refs <- function(refs, values) {
-  if (!nzchar(refs)) return(NA_character_)
-  ids <- strsplit(refs, ";", fixed = TRUE)[[1L]]
-  result <- unname(values[ids])
+  if (anyNA(refs)) return(NA_character_)
+  refs <- paste0(unlist(refs), collapse = ",")
+  ids <- strsplit(refs, ",", fixed = TRUE)[[1L]]
+  result <- unique(unname(values[ids]))
   if (anyNA(result)) stop("Haplotype metadata refers to unknown network nodes.")
   paste(result, collapse = ",")
 }
 
-selection_by_profile <- sample_meta %>%
-  mutate(profile = vapply(mut_sig, normalise_profile, character(1L))) %>%
-  group_by(population_id, generation, profile) %>%
-  summarise(sel_coeff = mean(sel_coeff, na.rm = TRUE), .groups = "drop")
+count_by_profile <- sample_meta %>%
+  mutate(mut_sig = vapply(mut_sig, normalise_profile, character(1L))) %>%
+  group_by(population_id, generation, mut_sig) %>%
+  summarise(count = n(), .groups = "drop")
 
-hap_data <- network_haplotypes %>%
-  left_join(selection_by_profile, by = c("population_id", "generation", "profile")) %>%
+hap_data <- sample_meta %>%
+  left_join(count_by_profile, by = c("population_id", "generation", "mut_sig")) %>%
   group_by(population_id, generation) %>%
   mutate(freq = count / sum(count)) %>%
   ungroup() %>%
   mutate(
-    profile_str = ifelse(profile == "", "NA", profile),
-    parents = vapply(parent_nodes, resolve_node_refs, character(1L), values = node_labels),
-    source_population_id = vapply(source_nodes, resolve_node_refs, character(1L),
-                                  values = node_populations),
-    source_haplotype_id = vapply(source_nodes, resolve_node_refs, character(1L),
-                                 values = node_labels)
+    profile_str = ifelse(mut_sig == "", "NA", mut_sig),
+    parents = vapply(parent_ids, resolve_node_refs, character(1L), values = node_labels),
   ) %>%
   select(population_id, generation, haplotype_id, base_haplotype_id, profile_str,
-         freq, type, parents, sel_coeff, source_population_id, source_haplotype_id)
+         freq, type, parents, sel_coeff, source_populations)
 
 hap_summary <- hap_data %>%
   group_by(population_id, haplotype_id, type, profile_str) %>%
@@ -496,8 +489,7 @@ hap_summary <- hap_data %>%
     first_generation = min(generation),
     peak_freq = max(freq),
     mean_sel_coeff = mean(sel_coeff, na.rm = TRUE),
-    source_population_id = { v <- source_population_id[!is.na(source_population_id)]; if (length(v)) v[1L] else NA_character_ },
-    source_haplotype_id = { v <- source_haplotype_id[!is.na(source_haplotype_id)]; if (length(v)) v[1L] else NA_character_ },
+    source_population_id = { v <- source_populations[!is.na(source_populations)]; if (length(v)) v[1L] else NA_character_ },
     parents = { v <- parents[!is.na(parents)]; if (length(v)) v[1L] else NA_character_ },
     .groups = "drop"
   ) %>%
