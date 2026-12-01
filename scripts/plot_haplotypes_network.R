@@ -31,7 +31,7 @@ args    <- args[!grepl("^--", args)]
 #vcf_file <- if (length(args) >= 1) args[1] else stop("VCF file path required as first argument")
 gff_dir <- if (length(args) >= 2) args[2] else "."
 outpref  <- if (length(args) >= 3) args[3] else "haplotypes"
-top_n    <- if (length(args) >= 4) as.integer(args[4]) else 0
+top_n    <- if (length(args) >= 4) as.integer(args[4]) else 5
 recombination_threshold <- if (length(args) >= 5) as.numeric(args[5]) else 1.0
 
 vcf_file <- "/Users/samhorsfield/Software/PansimNucWF/scripts/test_scripts/haplotype_classifications.vcf"
@@ -534,21 +534,21 @@ hap_area_data <- hap_data %>%
   ungroup()
 
 type_colour_values <- c(
-  reference = "#3C5488FF", founder = "#4DBBD5", mutant = "#E64B35",
-  migrant = "#F39B7FFF", "migrant-mutant" = "#8491B4FF",
-  "extant-recombinant" = "#00A087", "extant-recombinant-mutant" = "#00A087",
-  "migrant-extant-recombinant" = "#7E6148FF",
-  "migrant-extant-recombinant-mutant" = "#7E6148FF",
-  "migrant-recombinant" = "#7E6148FF",
-  "migrant-recombinant-mutant" = "#B09C85FF", unresolved = "grey70"
+  reference = "#a6cee3", founder = "#1f78b4", mutant = "#b15928",
+  migrant = "#b2df8a", "migrant-mutant" = "#33a02c",
+  "extant-recombinant" = "#fb9a99", "extant-recombinant-mutant" = "#e31a1c",
+  "migrant-extant-recombinant" = "#fdbf6f",
+  "migrant-extant-recombinant-mutant" = "#ff7f00",
+  "migrant-recombinant" = "#cab2d6",
+  "migrant-recombinant-mutant" = "#6a3d9a", unresolved = "grey70"
 )
 type_pattern_values <- c(
-  reference = "none", founder = "none", mutant = "stripe",
-  migrant = "circle", "migrant-mutant" = "wave",
-  "extant-recombinant" = "crosshatch", "extant-recombinant-mutant" = "stripe",
+  reference = "none", founder = "none", mutant = "regular_polygon",
+  migrant = "circle", "migrant-mutant" = "circle",
+  "extant-recombinant" = "crosshatch", "extant-recombinant-mutant" = "crosshatch",
   "migrant-extant-recombinant" = "weave",
-  "migrant-extant-recombinant-mutant" = "stripe",
-  "migrant-recombinant" = "weave", "migrant-recombinant-mutant" = "stripe",
+  "migrant-extant-recombinant-mutant" = "weave",
+  "migrant-recombinant" = "stripe", "migrant-recombinant-mutant" = "stripe",
   unresolved = "none"
 )
 add_facets <- function(p) {
@@ -566,7 +566,7 @@ p_lines <- ggplot(hap_lines, aes(x = generation, y = freq, colour = type,
   geom_line(alpha = 0.8) +
   labs(x = "Generation", y = "Haplotype frequency", colour = "Haplotype") +
   scale_y_continuous(limits = c(0, 1)) +
-  scale_colour_manual(values = type_colour_values, name = "Haplotype") + base_theme
+  scale_colour_manual(values = type_colour_values, breaks = type_stack_order, name = "Haplotype") + base_theme
 ggsave(paste0(outpref, "_haplotype_freq.pdf"), plot = add_facets(p_lines), width = 8, height = 6)
 
 p_area <- ggplot(hap_area_data, aes(x = generation, y = freq, fill = type,
@@ -574,7 +574,7 @@ p_area <- ggplot(hap_area_data, aes(x = generation, y = freq, fill = type,
   geom_area(position = "stack", colour = NA, alpha = 0.8) +
   labs(x = "Generation", y = "Cumulative haplotype frequency", fill = "Haplotype") +
   coord_cartesian(ylim = c(0, 1)) +
-  scale_fill_manual(values = type_colour_values, name = "Haplotype") + base_theme
+  scale_fill_manual(values = type_colour_values, breaks = type_stack_order, name = "Haplotype") + base_theme
 ggsave(paste0(outpref, "_haplotype_composition.pdf"), plot = add_facets(p_area), width = 8, height = 6)
 
 p_hap <- ggplot(hap_data, aes(x = generation, y = freq, fill = base_haplotype_id,
@@ -589,9 +589,10 @@ p_sel <- ggplot(hap_area_data, aes(x = generation, y = freq, fill = sel_coeff, c
                                    group = interaction(haplotype_id, type))) +
   geom_area_pattern(position = "stack", colour = NA, alpha = 0.8, pattern_density = 0.35,
                     pattern_spacing = 0.025, pattern_fill = NA) +
-  scale_pattern_manual(values = type_pattern_values, name = "Haplotype type") +
+  scale_pattern_manual(values = type_pattern_values, breaks = type_stack_order, name = "Haplotype type") +
   scale_pattern_colour_manual(values = setNames(rep("grey30", length(type_pattern_values)),
                                                 names(type_pattern_values)),
+                              breaks = type_stack_order,
                               name = "Haplotype type") +
   labs(x = "Generation", y = "Cumulative haplotype frequency", fill = "Selection coefficient") +
   coord_cartesian(ylim = c(0, 1)) + base_theme
