@@ -33,6 +33,24 @@ test_frequencies <- function(top_n) {
   }
   sys.source(network_script, envir = env)
 
+  if (top_n == 0L) {
+    fallback_profiles <- data.frame(
+      sample = c("pop_0_gen_0_genome_1", "pop_0_gen_0_genome_2",
+                 "pop_0_gen_1_genome_1"),
+      population_id = 0L, generation = c(0L, 0L, 1L), genome_id = c(1L, 2L, 1L),
+      mut_sig = c("A;X", "A;X1;X2;X3;X4;X5;X6;X7;X8", "A;B;C;D"),
+      sel_coeff = 1, type = c("founder", "founder", NA_character_),
+      migrant = FALSE, source_populations = 0L
+    )
+    fallback_result <- env$build_allele_network(fallback_profiles, 1L, 0L)
+    child_parent <- fallback_result$parent_ids[fallback_result$generation == 1L]
+    child_type <- fallback_result$type[fallback_result$generation == 1L]
+    stopifnot(
+      setequal(as.character(unlist(child_parent, use.names = FALSE)), c("0:0:1", "0:0:2")),
+      identical(child_type, "mutant")
+    )
+  }
+
   data <- env$hap_data
   totals <- aggregate(freq ~ population_id + generation, data, sum)
   stopifnot(all(abs(totals$freq - 1) < 1e-12))

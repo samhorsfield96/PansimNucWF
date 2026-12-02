@@ -319,19 +319,30 @@ build_allele_network <- function(sample_meta, generation_num, population_num) {
     if (length(current_haplotype) == 0L) {
       types[i] <- "reference"
     } else {
+      # identify haplotypes that contribute uniquely to a child, identifying which genomes they are found in
       parent_alleles <- lapply(parents, function(parent) {
-        intersect(mutations[[parent]], current_haplotype)
+        sort(unique(intersect(mutations[[parent]], current_haplotype)))
       })
       
-      # select unique contributors, those which contribute a unique set of alleles to the child (removes nested variants)
-      unique_contributors <- vapply(seq_along(parent_alleles), function(j) {
-        other_alleles <- unlist(parent_alleles[-j], use.names = FALSE)
-        any(!(parent_alleles[[j]] %in% other_alleles))
+      # group parent haplotypes into groups to remove redundancy
+      parent_allele_keys <- vapply(parent_alleles, function(alleles) {
+        paste(alleles, collapse = ";")
+      }, character(1L))
+      unique_parent_keys <- unique(parent_allele_keys)
+      unique_parent_alleles <- parent_alleles[match(unique_parent_keys, parent_allele_keys)]
+      parent_groups <- match(parent_allele_keys, unique_parent_keys)
+
+      # Find unique contributors among distinct child-overlap haplotypes.
+      unique_haplotype_contributors <- vapply(seq_along(unique_parent_alleles), function(j) {
+        other_alleles <- unlist(unique_parent_alleles[-j], use.names = FALSE)
+        any(!(unique_parent_alleles[[j]] %in% other_alleles))
       }, logical(1L))
+      unique_contributors <- unique_haplotype_contributors[parent_groups]
       
-      # If no unique contributors, take the parent that is closest in size to the child, breaking ties by order.
-      if (length(parents) > 0L && !any(unique_contributors)) {
-        unique_contributors[which.min(abs(lengths(mutations[parents]) - length(current_haplotype)))] <- TRUE
+      # If no unique contributors, take the parent with the most alleles in common with the child, breaking ties by order.
+      if (length(unique_parent_alleles) > 0L && !any(unique_haplotype_contributors)) {
+        unique_haplotype_contributors[which.max(lengths(unique_parent_alleles))] <- TRUE
+        unique_contributors <- unique_haplotype_contributors[parent_groups]
       }
       
       parent_lineages <- NULL
@@ -345,7 +356,7 @@ build_allele_network <- function(sample_meta, generation_num, population_num) {
       }
       migrant[i] <- is_migrant || any(parent_lineages)
       
-      tmp_type <- if (sum(unique_contributors) >= 2L) "recombinant" else "mutant"
+      tmp_type <- if (sum(unique_haplotype_contributors) >= 2L) "recombinant" else "mutant"
       
       # now assign final type. Logic is
       if (length(current_haplotype) == 0L) {
