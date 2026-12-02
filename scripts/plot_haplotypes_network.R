@@ -28,11 +28,14 @@ library(stringr)
 
 args    <- commandArgs(trailingOnly = TRUE)
 args    <- args[!grepl("^--", args)]
-vcf_file <- if (length(args) >= 1) args[1] else stop("VCF file path required as first argument")
+#vcf_file <- if (length(args) >= 1) args[1] else stop("VCF file path required as first argument")
 gff_dir <- if (length(args) >= 2) args[2] else "."
 outpref  <- if (length(args) >= 3) args[3] else "haplotypes"
 top_n    <- if (length(args) >= 4) as.integer(args[4]) else 5L
 recombination_threshold <- if (length(args) >= 5) as.numeric(args[5]) else 1.0
+
+vcf_file <- "/Users/samhorsfield/Software/PansimNuc_analysis/neutral_w_recombination_1e-5_mig_0.1_N50_Gen100_mu1e-6/PansimNucWF/variants/filtered_variants_refgt.vcf.gz"
+gff_dir <- "/Users/samhorsfield/Software/PansimNuc_analysis/neutral_w_recombination_1e-5_mig_0.1_N50_Gen100_mu1e-6"
 
 # ── Parse sample names → population_id / generation / genome_id ──────────────
 
@@ -272,12 +275,16 @@ build_allele_network <- function(sample_meta, generation_num, population_num) {
       child_snps <- mutations[[child]]
       candidate_indices <- unique(unlist(previous_index[mutations[[child]]], use.names = FALSE))
       for (parent in candidate_indices) {
-        shared <- intersect(mutations[[parent]], mutations[[child]])
+        shared <- base::intersect(mutations[[parent]], mutations[[child]])
         
-        # ensure strict gain of mutations, meaning child must be same length or more than parent
-        if (length(child_snps) < length(mutations[[parent]])) {
-          next
-        }
+        # TODO issue here, assuming that only longer sequence contribute to new genotype is wrong
+        # could be back mutation or more likely, recombination of unmutated regions.
+        # assume that back mutation is unlikely, so therefore only consider shorter sequences if there is 
+        # more than only sequence that could contribute (i.e. recombination of longer/shorter sequence)
+        # # ensure strict gain of mutations, meaning child must be same length or more than parent
+        # if (length(child_snps) < length(mutations[[parent]])) {
+        #   next
+        # }
         
         edge_list[[length(edge_list) + 1L]] <- data.frame(
           from = nodes$name[parent],
@@ -288,7 +295,6 @@ build_allele_network <- function(sample_meta, generation_num, population_num) {
         )
       }
     }
-    
   }
   
   edges <- if (length(edge_list) > 0L) {
@@ -316,14 +322,16 @@ build_allele_network <- function(sample_meta, generation_num, population_num) {
       parent_alleles <- lapply(parents, function(parent) {
         intersect(mutations[[parent]], current_haplotype)
       })
+      
+      # select unique contributors, those which contribute a unique set of alleles to the child (removes nested variants)
       unique_contributors <- vapply(seq_along(parent_alleles), function(j) {
         other_alleles <- unlist(parent_alleles[-j], use.names = FALSE)
         any(!(parent_alleles[[j]] %in% other_alleles))
       }, logical(1L))
       
-      # If no unique contributors, take the longest parent, breaking ties by order.
+      # If no unique contributors, take the parent that is closest in size to the child, breaking ties by order.
       if (length(parents) > 0L && !any(unique_contributors)) {
-        unique_contributors[which.max(lengths(mutations[parents]))] <- TRUE
+        unique_contributors[which.min(abs(lengths(mutations[parents]) - length(current_haplotype)))] <- TRUE
       }
       
       parent_lineages <- NULL
