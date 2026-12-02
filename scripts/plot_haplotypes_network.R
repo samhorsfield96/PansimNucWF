@@ -28,11 +28,20 @@ library(stringr)
 
 args    <- commandArgs(trailingOnly = TRUE)
 args    <- args[!grepl("^--", args)]
-vcf_file <- if (length(args) >= 1) args[1] else stop("VCF file path required as first argument")
+#vcf_file <- if (length(args) >= 1) args[1] else stop("VCF file path required as first argument")
 gff_dir <- if (length(args) >= 2) args[2] else "."
 outpref  <- if (length(args) >= 3) args[3] else "haplotypes"
 top_n    <- if (length(args) >= 4) as.integer(args[4]) else 5L
 recombination_threshold <- if (length(args) >= 5) as.numeric(args[5]) else 1.0
+
+vcf_file <- "/Users/samhorsfield/Software/PansimNuc_analysis/neutral_w_recombination_1e-5_mig_0.1_N50_Gen100_mu1e-6/PansimNucWF/variants/filtered_variants_refgt.vcf.gz"
+gff_dir <- "/Users/samhorsfield/Software/PansimNuc_analysis/neutral_w_recombination_1e-5_mig_0.1_N50_Gen100_mu1e-6"
+
+# assignment hierachy for parent labels
+assignment_hierarchy <- c("extant-recombinant", "extant-recombinant-mutant", 
+                          "migrant-extant-recombinant", "migrant-extant-recombinant-mutant",
+                          "migrant-recombinant", "migrant-recombinant-mutant",
+                          "mutant", "migrant", "migrant-mutant")
 
 # ── Parse sample names → population_id / generation / genome_id ──────────────
 
@@ -346,6 +355,7 @@ build_allele_network <- function(sample_meta, generation_num, population_num) {
       migrant[i] <- is_migrant || any(parent_lineages)
       
       tmp_type <- if (sum(unique_haplotype_contributors) >= 2L) "recombinant" else "mutant"
+      unique_parent_types <- unique(parent_types)
       
       # now assign final type. Logic is
       if (length(current_haplotype) == 0L) {
@@ -359,8 +369,8 @@ build_allele_network <- function(sample_meta, generation_num, population_num) {
         types[i] <- "migrant"
 
         # need to identify if parent is founder, and it is identical, therefore is still founder
-        if (length(parent_types) != 0) {
-          if (length(union(setdiff(current_haplotype, parent_haplotypes[[1]]), setdiff(parent_haplotypes[[1]], current_haplotype))) == 0) {
+        if (length(unique_parent_types) > 0) {
+          if (setequal(current_haplotype, parent_haplotypes[[1]])) {
             if (str_detect(parent_types[1], "founder", negate = FALSE)) {
               types[i] <- parent_types[1]
             }
@@ -370,18 +380,32 @@ build_allele_network <- function(sample_meta, generation_num, population_num) {
       } else if (!is_migrant & tmp_type == "mutant") {
         # if !is_migrant, has one parent which is not migrant -> mutant
         types[i] <- "mutant"
-        
-        # if any of previous ancestors are recombinant/mutant -> X-mutant
-        if (length(parent_types) != 0) {
-          # determine if identical
-          if (length(union(setdiff(current_haplotype, parent_haplotypes[[1]]), setdiff(parent_haplotypes[[1]], current_haplotype))) != 0) {
-            if (str_detect(parent_types[1], "recombinant", negate = FALSE) | str_detect(parent_types[1], "migrant", negate = FALSE)) {
-              # remove mutant prevent doubling up of mutant strings
-              types[i] <- paste0(str_remove(parent_types[1], "-mutant"), "-mutant")
-            }
+
+        if (length(parent_types) > 0) {
+          # assign label based on hierarchy of parent assignment, based on likelihood to die off over course of simulation
+          matching_types <- assignment_hierarchy[vapply(assignment_hierarchy, function(type) {
+            any(grepl(type, unique_parent_types, fixed = TRUE))
+          }, logical(1L))]
+          
+          # determine what could be names of child
+          parent_candidates <- if (length(matching_types) > 0L) {
+            which(grepl(matching_types[1L], parent_types, fixed = TRUE))
           } else {
-            # identical to previous, take previous name
-            types[i] <- parent_types[1]
+            1L
+          }
+          
+          # identify any names of parents that match exactly, if so just reassign
+          identical_parents <- parent_candidates[vapply(parent_haplotypes[parent_candidates], function(haplotype) {
+            setequal(current_haplotype, haplotype)
+          }, logical(1L))]
+          if (length(identical_parents) > 0L) {
+            types[i] <- parent_types[identical_parents[1L]]
+          } else {
+            # otherwise add -mutant
+            parent_type <- parent_types[parent_candidates[1L]]
+            if (grepl("recombinant", parent_type, fixed = TRUE) || grepl("migrant", parent_type, fixed = TRUE)) {
+              types[i] <- paste0(str_remove(parent_type, "-mutant"), "-mutant")
+            }
           }
         }
       } else if (!is_migrant & tmp_type == "recombinant" & sum(parent_lineages) == 0) {
