@@ -349,6 +349,16 @@ build_allele_network <- function(sample_meta, generation_num, population_num) {
       } else if (is_migrant) {
         # if is_migrant, means it has arisen previously in previous generation -> migrant
         types[i] <- "migrant"
+
+        # need to identify if parent is founder, and it is identical, therefore is still founder
+        if (length(parent_types) != 0) {
+          if (length(union(setdiff(current_haplotype, parent_haplotypes[[1]]), setdiff(parent_haplotypes[[1]], current_haplotype))) == 0) {
+            if (str_detect(parent_types[1], "founder", negate = FALSE)) {
+              types[i] <- parent_types[1]
+            }
+          }
+        }
+
       } else if (!is_migrant & tmp_type == "mutant") {
         # if !is_migrant, has one parent which is not migrant -> mutant
         types[i] <- "mutant"
