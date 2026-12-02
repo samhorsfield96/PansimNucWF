@@ -49,6 +49,34 @@ test_frequencies <- function(top_n) {
       setequal(as.character(unlist(child_parent, use.names = FALSE)), c("0:0:1", "0:0:2")),
       identical(child_type, "mutant")
     )
+
+    check_parent_hierarchy <- function(parent_types, parent_sigs, expected_type) {
+      profiles <- data.frame(
+        sample = c("pop_0_gen_0_genome_1", "pop_0_gen_0_genome_2",
+                   "pop_0_gen_1_genome_1"),
+        population_id = 0L, generation = c(0L, 0L, 1L), genome_id = c(1L, 2L, 1L),
+        mut_sig = c(parent_sigs, "A;B;C"), sel_coeff = 1,
+        type = c(parent_types, NA_character_), migrant = FALSE, source_populations = 0L
+      )
+      result <- env$build_allele_network(profiles, 1L, 0L)
+      stopifnot(identical(result$type[result$generation == 1L], expected_type))
+    }
+    check_parent_hierarchy(
+      c("extant-recombinant", "migrant-extant-recombinant"),
+      c("A;B;C", "A;B;C;Y"), "migrant-extant-recombinant-mutant"
+    )
+    check_parent_hierarchy(
+      c("migrant-recombinant", "extant-recombinant-mutant"),
+      c("A;B;C;X", "A;B;C;Y"), "extant-recombinant-mutant"
+    )
+    check_parent_hierarchy(
+      c("migrant-extant-recombinant-mutant", "migrant-extant-recombinant"),
+      c("A;B;C", "A;B;C;Y"), "migrant-extant-recombinant-mutant"
+    )
+    check_parent_hierarchy(
+      c("founder", "migrant-recombinant"),
+      c("A;B;C", "A;B;C;Y"), "migrant-recombinant-mutant"
+    )
   }
 
   data <- env$hap_data
