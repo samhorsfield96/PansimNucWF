@@ -369,12 +369,12 @@ build_allele_network <- function(sample_meta, generation_num, population_num) {
         if (length(parent_types) > 0) {
           # assign label based on hierarchy of parent assignment, based on likelihood to die off over course of simulation
           matching_types <- assignment_hierarchy[vapply(assignment_hierarchy, function(type) {
-            any(grepl(type, unique_parent_types, fixed = TRUE))
+            any(unique_parent_types == type)
           }, logical(1L))]
           
           # determine what could be names of child
           parent_candidates <- if (length(matching_types) > 0L) {
-            which(grepl(matching_types[1L], parent_types, fixed = TRUE))
+            which(parent_types == matching_types[1L])
           } else {
             1L
           }
@@ -395,12 +395,12 @@ build_allele_network <- function(sample_meta, generation_num, population_num) {
         if (length(parent_types) > 0) {
           # assign label based on hierarchy of parent assignment, based on likelihood to die off over course of simulation
           matching_types <- assignment_hierarchy[vapply(assignment_hierarchy, function(type) {
-            any(grepl(type, unique_parent_types, fixed = TRUE))
+            any(unique_parent_types == type)
           }, logical(1L))]
           
           # determine what could be names of child
           parent_candidates <- if (length(matching_types) > 0L) {
-            which(grepl(matching_types[1L], parent_types, fixed = TRUE))
+            which(parent_types == matching_types[1L])
           } else {
             1L
           }
