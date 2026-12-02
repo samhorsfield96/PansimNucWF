@@ -34,9 +34,6 @@ outpref  <- if (length(args) >= 3) args[3] else "haplotypes"
 top_n    <- if (length(args) >= 4) as.integer(args[4]) else 5L
 recombination_threshold <- if (length(args) >= 5) as.numeric(args[5]) else 1.0
 
-vcf_file <- "/Users/samhorsfield/Software/PansimNuc_analysis/neutral_w_recombination_1e-5_mig_0.1_N50_Gen100_mu1e-6/PansimNucWF/variants/filtered_variants_refgt.vcf.gz"
-gff_dir <- "/Users/samhorsfield/Software/PansimNuc_analysis/neutral_w_recombination_1e-5_mig_0.1_N50_Gen100_mu1e-6"
-
 # ── Parse sample names → population_id / generation / genome_id ──────────────
 
 parse_sample_name <- function(nm) {
@@ -277,14 +274,6 @@ build_allele_network <- function(sample_meta, generation_num, population_num) {
       for (parent in candidate_indices) {
         shared <- base::intersect(mutations[[parent]], mutations[[child]])
         
-        # TODO issue here, assuming that only longer sequence contribute to new genotype is wrong
-        # could be back mutation or more likely, recombination of unmutated regions.
-        # assume that back mutation is unlikely, so therefore only consider shorter sequences if there is 
-        # more than only sequence that could contribute (i.e. recombination of longer/shorter sequence)
-        # # ensure strict gain of mutations, meaning child must be same length or more than parent
-        # if (length(child_snps) < length(mutations[[parent]])) {
-        #   next
-        # }
         
         edge_list[[length(edge_list) + 1L]] <- data.frame(
           from = nodes$name[parent],
