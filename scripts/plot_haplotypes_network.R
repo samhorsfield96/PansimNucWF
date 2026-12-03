@@ -28,11 +28,14 @@ library(stringr)
 
 args    <- commandArgs(trailingOnly = TRUE)
 args    <- args[!grepl("^--", args)]
-vcf_file <- if (length(args) >= 1) args[1] else stop("VCF file path required as first argument")
+#vcf_file <- if (length(args) >= 1) args[1] else stop("VCF file path required as first argument")
 gff_dir <- if (length(args) >= 2) args[2] else "."
 outpref  <- if (length(args) >= 3) args[3] else "haplotypes"
 top_n    <- if (length(args) >= 4) as.integer(args[4]) else 5L
 recombination_threshold <- if (length(args) >= 5) as.numeric(args[5]) else 1.0
+
+vcf_file <- "/Users/samhorsfield/Software/PansimNuc_analysis/laplace_selection_mean0_scale0.1_w_recombination_1e-5_mig_0.1_N50_Gen100_mu1-e6/PansimNucWF/variants/filtered_variants_refgt.vcf.gz"
+gff_dir <- "/Users/samhorsfield/Software/PansimNuc_analysis/laplace_selection_mean0_scale0.1_w_recombination_1e-5_mig_0.1_N50_Gen100_mu1-e6"
 
 # assignment hierachy for parent labels
 assignment_hierarchy <- c("extant-recombinant", "extant-recombinant-mutant", 
@@ -531,6 +534,7 @@ hap_data <- sample_meta %>%
   ungroup() %>%
   select(-count)
 
+# write summary
 hap_summary <- hap_data %>%
   group_by(population_id, haplotype_id, type, profile_str) %>%
   summarise(
@@ -543,6 +547,7 @@ hap_summary <- hap_data %>%
   ) %>%
   arrange(population_id, first_generation)
 write.csv(hap_summary, paste0(outpref, "_haplotype_summary.csv"), row.names = FALSE)
+write.csv(sample_meta %>% select(-parent_ids) %>% arrange(population_id, generation, genome_id), paste0(outpref, "_simulation_summary.csv"), row.names = FALSE)
 
 hap_data <- hap_data %>%
   group_by(population_id) %>%
@@ -604,7 +609,7 @@ type_pattern_values <- c(
 )
 add_facets <- function(p) {
   if (length(unique(hap_data$population_id)) > 1L) {
-    p + facet_grid(~ population_id, labeller = as_labeller(function(x) paste0("population_id: ", x)))
+    p + facet_grid(population_id ~ ., labeller = as_labeller(function(x) paste0("population_id: ", x)))
   } else {
     p
   }
