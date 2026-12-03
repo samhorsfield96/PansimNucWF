@@ -28,14 +28,11 @@ library(stringr)
 
 args    <- commandArgs(trailingOnly = TRUE)
 args    <- args[!grepl("^--", args)]
-#vcf_file <- if (length(args) >= 1) args[1] else stop("VCF file path required as first argument")
+vcf_file <- if (length(args) >= 1) args[1] else stop("VCF file path required as first argument")
 gff_dir <- if (length(args) >= 2) args[2] else "."
 outpref  <- if (length(args) >= 3) args[3] else "haplotypes"
 top_n    <- if (length(args) >= 4) as.integer(args[4]) else 5L
 recombination_threshold <- if (length(args) >= 5) as.numeric(args[5]) else 1.0
-
-vcf_file <- "/Users/samhorsfield/Software/PansimNuc_analysis/laplace_selection_mean0_scale0.1_w_recombination_1e-5_mig_0.1_N50_Gen100_mu1-e6/PansimNucWF/variants/filtered_variants_refgt.vcf.gz"
-gff_dir <- "/Users/samhorsfield/Software/PansimNuc_analysis/laplace_selection_mean0_scale0.1_w_recombination_1e-5_mig_0.1_N50_Gen100_mu1-e6"
 
 # assignment hierachy for parent labels
 assignment_hierarchy <- c("extant-recombinant", "extant-recombinant-mutant", 
@@ -246,6 +243,14 @@ build_interactive_allele_network <- function(graph) {
   ")
 }
 
+# One database per population: mut_sig -> type assigned in earlier generations
+haplotype_dbs <- list()
+get_haplotype_db <- function(population_num) {
+  key <- as.character(population_num)
+  if (is.null(haplotype_dbs[[key]])) haplotype_dbs[[key]] <<- new.env(hash = TRUE)
+  haplotype_dbs[[key]]
+}
+
 # build allele network for two generations at a time, don't need to over complicate it. Can detect mutations and recombination in generation N based on generation N-1
 build_allele_network <- function(sample_meta, generation_num, population_num) {
   # get minimum generation for this population number
@@ -304,6 +309,7 @@ build_allele_network <- function(sample_meta, generation_num, population_num) {
   graph <- igraph::graph_from_data_frame(edges, directed = TRUE, vertices = nodes)
   
   # classification of types
+  haplotype_db <- get_haplotype_db(population_num)
   types <- rep("unresolved", nrow(nodes))
   parent_ids <- rep(NA, nrow(nodes))
   migrant <- rep(FALSE, nrow(nodes))
@@ -361,6 +367,9 @@ build_allele_network <- function(sample_meta, generation_num, population_num) {
       if (length(current_haplotype) == 0L) {
         # if no mutations -> reference
         types[i] <- "reference"
+      } else if (exists(nodes$mut_sig[i], envir = haplotype_db, inherits = FALSE)) {
+        # haplotype already labelled in this population -> reuse its label
+        types[i] <- get(nodes$mut_sig[i], envir = haplotype_db, inherits = FALSE)
       } else if (nodes$generation[i] == min_gen) {
         # if found at first generation of population split in new population -> founder 
         types[i] <- "founder"
@@ -431,6 +440,9 @@ build_allele_network <- function(sample_meta, generation_num, population_num) {
       } else if (!is_migrant & tmp_type == "recombinant" & (sum(parent_lineages) != 0 & sum(parent_lineages) == length(parent_lineages))) {
         # if !is_migrant, has two or more parents, all of which are migrants -> migrant-recombinant
         types[i] <- "migrant-recombinant"
+      }
+      if (!exists(nodes$mut_sig[i], envir = haplotype_db, inherits = FALSE)) {
+        assign(nodes$mut_sig[i], types[i], envir = haplotype_db)
       }
     }
   }
