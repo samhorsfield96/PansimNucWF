@@ -14,6 +14,8 @@ PEGAS_SCRIPT = os.path.join(workflow.basedir, "scripts/pegas_haplotype_analysis.
 RECOMBINATION_THRESHOLD = config.get("pegas_recombination_threshold", 1.0)
 PLINK_PLOT_SCRIPT = os.path.join(workflow.basedir, "scripts/plink_ld_plots.R")
 SFS_NUC_SCRIPT = os.path.join(workflow.basedir, "scripts/plot_sfs_nuc.R")
+PLOT_HAPLOTYPES_SCRIPT = os.path.join(workflow.basedir, "scripts/plot_haplotypes_network.R")
+HAPLOTYPES_TOP_N = config.get("haplotypes_top_n", 5)
 OUTPUT_DIR = config["output_dir"]
 FINAL_GENERATION_ONLY = config.get("final_generation", False)
 
@@ -31,12 +33,10 @@ if PLOT_HAPLOTYPES:
     HAPLOTYPE_PDF_PATH=f"{OUTPUT_DIR}/pegas/haplotype_network.pdf"
 
 if IS_SIMULATED:
-    PLOT_HAPLOTYPES_SCRIPT = os.path.join(workflow.basedir, "scripts/plot_haplotypes_network.R")
     PLOT_TE_SCRIPT = os.path.join(workflow.basedir, "scripts/plot_te_copy_numbers.R")
     PLOT_SV_SCRIPT = os.path.join(workflow.basedir, "scripts/plot_sv.R")
     PLOT_DFE_SCRIPT = os.path.join(workflow.basedir, "scripts/print_DFEs.R")
     PLOT_FINAL_DFE_SCRIPT = os.path.join(workflow.basedir, "scripts/print_final_DFEs.R")
-    HAPLOTYPES_TOP_N = config.get("haplotypes_top_n", 5)
     PLOT_GENE_DISTS_SCRIPT = os.path.join(workflow.basedir, "scripts/plot_gene_feature_distances.R")
     PLOT_GENE_FREQ_SCRIPT = os.path.join(workflow.basedir, "scripts/plot_gene_frequencies.R")
 
@@ -112,13 +112,12 @@ rule all:
             f"{OUTPUT_DIR}/gene_freq/gene_frequencies_distribution.csv",
             f"{OUTPUT_DIR}/gene_freq/gene_frequencies_per_gene.csv"
         ] if IS_SIMULATED else []),
-        *([f"{OUTPUT_DIR}/pegas/haplotype_summary.tsv"] if PLOT_HAPLOTYPES else []),
-        *([f"{OUTPUT_DIR}/haplotypes/haplotypes_haplotype_summary.csv",
-            f"{OUTPUT_DIR}/haplotypes/haplotypes_haplotype_freq.pdf",
-            f"{OUTPUT_DIR}/haplotypes/haplotypes_haplotype_composition.pdf",
-            f"{OUTPUT_DIR}/haplotypes/haplotypes_per_haplotype_composition.pdf",
-            f"{OUTPUT_DIR}/haplotypes/haplotypes_sel_coeff_composition.pdf"
-            ] if IS_SIMULATED and PLOT_HAPLOTYPES else []),
+        *([f"{OUTPUT_DIR}/pegas/haplotype_summary.tsv",
+           f"{OUTPUT_DIR}/haplotypes/haplotypes_haplotype_summary.csv",
+           f"{OUTPUT_DIR}/haplotypes/haplotypes_haplotype_freq.pdf",
+           f"{OUTPUT_DIR}/haplotypes/haplotypes_haplotype_composition.pdf",
+           f"{OUTPUT_DIR}/haplotypes/haplotypes_per_haplotype_composition.pdf",
+           f"{OUTPUT_DIR}/haplotypes/haplotypes_sel_coeff_composition.pdf"] if PLOT_HAPLOTYPES else []),
         *([f"{OUTPUT_DIR}/sv/sv_plot.pdf"] if IS_SIMULATED and PLOT_SV else []),
         *([f"{OUTPUT_DIR}/gene_dists/all_genomes_gene_distance_quadrants.pdf",
            f"{OUTPUT_DIR}/gene_dists/all_genomes_gene_distances.csv",
@@ -330,6 +329,31 @@ rule sfs_nuc_plot:
         "Rscript {params.script} {input.vcf} {params.out_prefix}"
 
 if PLOT_HAPLOTYPES:
+    rule plot_haplotypes:
+        input:
+            vcf=f"{OUTPUT_DIR}/variants/filtered_variants_refgt.vcf.gz",
+            tbi=f"{OUTPUT_DIR}/variants/filtered_variants_refgt.vcf.gz.tbi",
+        output:
+            summary=f"{OUTPUT_DIR}/haplotypes/haplotypes_haplotype_summary.csv",
+            freq_pdf=f"{OUTPUT_DIR}/haplotypes/haplotypes_haplotype_freq.pdf",
+            composition_pdf=f"{OUTPUT_DIR}/haplotypes/haplotypes_haplotype_composition.pdf",
+            per_hap_pdf=f"{OUTPUT_DIR}/haplotypes/haplotypes_per_haplotype_composition.pdf",
+            sel_pdf=f"{OUTPUT_DIR}/haplotypes/haplotypes_sel_coeff_composition.pdf",
+        params:
+            script=PLOT_HAPLOTYPES_SCRIPT,
+            out_prefix=f"{OUTPUT_DIR}/haplotypes/haplotypes",
+            top_n=HAPLOTYPES_TOP_N,
+            recombination_threshold=RECOMBINATION_THRESHOLD,
+            gff_dir=GENOME_DIR,
+        conda:
+            "envs/simulated.yaml"
+        shell:
+            (
+                f"mkdir -p {OUTPUT_DIR}/haplotypes && "
+                "Rscript {params.script} {input.vcf} {params.gff_dir} {params.out_prefix} "
+                "{params.top_n} {params.recombination_threshold}"
+            )
+
     rule pegas_haplotype_analysis:
         input:
             vcf=f"{OUTPUT_DIR}/variants/filtered_variants_refgt.vcf.gz"
@@ -345,33 +369,6 @@ if PLOT_HAPLOTYPES:
             f"mkdir -p {OUTPUT_DIR}/pegas && Rscript {{params.script}} {{input.vcf}} {{output.tsv}} {{params.pdf}} {params.recombination_threshold}"
 
 if IS_SIMULATED:
-
-    if PLOT_HAPLOTYPES:
-        rule plot_haplotypes:
-            input:
-                vcf=f"{OUTPUT_DIR}/variants/filtered_variants_refgt.vcf.gz",
-                tbi=f"{OUTPUT_DIR}/variants/filtered_variants_refgt.vcf.gz.tbi",
-            output:
-                summary=f"{OUTPUT_DIR}/haplotypes/haplotypes_haplotype_summary.csv",
-                freq_pdf=f"{OUTPUT_DIR}/haplotypes/haplotypes_haplotype_freq.pdf",
-                composition_pdf=f"{OUTPUT_DIR}/haplotypes/haplotypes_haplotype_composition.pdf",
-                per_hap_pdf=f"{OUTPUT_DIR}/haplotypes/haplotypes_per_haplotype_composition.pdf",
-                sel_pdf=f"{OUTPUT_DIR}/haplotypes/haplotypes_sel_coeff_composition.pdf",
-            params:
-                script=PLOT_HAPLOTYPES_SCRIPT,
-                out_prefix=f"{OUTPUT_DIR}/haplotypes/haplotypes",
-                top_n=HAPLOTYPES_TOP_N,
-                recombination_threshold=RECOMBINATION_THRESHOLD,
-                gff_dir=GENOME_DIR,
-            conda:
-                "envs/simulated.yaml"
-            shell:
-                (
-                    f"mkdir -p {OUTPUT_DIR}/haplotypes && "
-                    "Rscript {params.script} {input.vcf} {params.gff_dir} {params.out_prefix} "
-                    "{params.top_n} {params.recombination_threshold}"
-                )
-
     rule plot_gene_freq:
         output:
             plot=f"{OUTPUT_DIR}/gene_freq/gene_frequencies_frequency_dist.pdf",
