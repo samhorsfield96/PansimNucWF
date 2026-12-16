@@ -21,6 +21,7 @@ FINAL_GENERATION_ONLY = config.get("final_generation", False)
 
 IS_SIMULATED = config.get("simulated", False)
 PLOT_SV = config.get("plot_SVs", False)
+PLOT_PEGAS = config.get("plot_pegas", False)
 PLOT_TEs = config.get("plot_TEs", False)
 PLOT_GENE_DISTS = config.get("plot_gene_dists", False)
 PLOT_HAPLOTYPES = config.get("plot_haplotypes", False)
@@ -112,12 +113,12 @@ rule all:
             f"{OUTPUT_DIR}/gene_freq/gene_frequencies_distribution.csv",
             f"{OUTPUT_DIR}/gene_freq/gene_frequencies_per_gene.csv"
         ] if IS_SIMULATED else []),
-        *([f"{OUTPUT_DIR}/pegas/haplotype_summary.tsv",
-           f"{OUTPUT_DIR}/haplotypes/haplotypes_haplotype_summary.csv",
+        *([f"{OUTPUT_DIR}/haplotypes/haplotypes_haplotype_summary.csv",
            f"{OUTPUT_DIR}/haplotypes/haplotypes_haplotype_freq.pdf",
            f"{OUTPUT_DIR}/haplotypes/haplotypes_haplotype_composition.pdf",
            f"{OUTPUT_DIR}/haplotypes/haplotypes_per_haplotype_composition.pdf",
            f"{OUTPUT_DIR}/haplotypes/haplotypes_sel_coeff_composition.pdf"] if PLOT_HAPLOTYPES else []),
+        *([f"{OUTPUT_DIR}/pegas/haplotype_summary.tsv"] if PLOT_PEGAS else []),
         *([f"{OUTPUT_DIR}/sv/sv_plot.pdf"] if IS_SIMULATED and PLOT_SV else []),
         *([f"{OUTPUT_DIR}/gene_dists/all_genomes_gene_distance_quadrants.pdf",
            f"{OUTPUT_DIR}/gene_dists/all_genomes_gene_distances.csv",
@@ -354,6 +355,7 @@ if PLOT_HAPLOTYPES:
                 "{params.top_n} {params.recombination_threshold}"
             )
 
+if PLOT_PEGAS:
     rule pegas_haplotype_analysis:
         input:
             vcf=f"{OUTPUT_DIR}/variants/filtered_variants_refgt.vcf.gz"

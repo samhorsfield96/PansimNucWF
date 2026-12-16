@@ -30,10 +30,11 @@ simulated: true
 haplotypes_top_n: 5    # top N haplotypes to retain in haplotype plots (0 = keep all)
 
 # plotting of specific outputs
-plot_SVs: true
-plot_TEs: true
+plot_SVs: false
+plot_TEs: false
 plot_gene_dists: false
 plot_haplotypes: false
+plot_pegas: false
 
 # only run analysis of final generation if simulated
 final_generation: false
