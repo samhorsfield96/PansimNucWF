@@ -20,6 +20,7 @@ OUTPUT_DIR = config["output_dir"]
 FINAL_GENERATION_ONLY = config.get("final_generation", False)
 
 IS_SIMULATED = config.get("simulated", False)
+ALIGN_GENOMES = config.get("align_genomes", True)
 PLOT_SV = config.get("plot_SVs", False)
 PLOT_PEGAS = config.get("plot_pegas", False)
 PLOT_TEs = config.get("plot_TEs", False)
@@ -27,6 +28,11 @@ PLOT_GENE_DISTS = config.get("plot_gene_dists", False)
 PLOT_HAPLOTYPES = config.get("plot_haplotypes", False)
 DFE_CSV = f"{GENOME_DIR}/selection_samples.csv"
 HAS_DFE_CSV = IS_SIMULATED and Path(DFE_CSV).exists()
+
+# need to update values if ALIGN_GENOMES is false
+if !ALIGN_GENOMES:
+    PLOT_PEGAS = False
+    PLOT_HAPLOTYPES = False
 
 # whether to generate image of haplotype network
 HAPLOTYPE_PDF_PATH="NA"
@@ -96,18 +102,18 @@ if not SAMPLES:
         "No samples found after applying the configured input filters. Provide FASTA files in input_dir or disable final_generation filtering."
     )
 
-
 rule all:
     input:
-        f"{OUTPUT_DIR}/variants/filtered_variants.vcf.gz",
-        f"{OUTPUT_DIR}/variants/filtered_variants.vcf.gz.tbi",
-        f"{OUTPUT_DIR}/plink/ld_decay.ld",
-        f"{OUTPUT_DIR}/plink/ld_heatmap.pdf",
-        f"{OUTPUT_DIR}/plink/ld_decay_plot_mean.pdf",
-        f"{OUTPUT_DIR}/plink/ld_decay_plot_per_dist.pdf",
-        f"{OUTPUT_DIR}/sfs/sfs_nuc_density_minor_alleles.pdf",
-        f"{OUTPUT_DIR}/sfs/sfs_nuc_density_all_alleles.pdf",
-        f"{OUTPUT_DIR}/sfs/sfs_nuc_sfs.csv",
+        *([f"{OUTPUT_DIR}/variants/filtered_variants.vcf.gz",
+            f"{OUTPUT_DIR}/variants/filtered_variants.vcf.gz.tbi",
+            f"{OUTPUT_DIR}/plink/ld_decay.ld",
+            f"{OUTPUT_DIR}/plink/ld_heatmap.pdf",
+            f"{OUTPUT_DIR}/plink/ld_decay_plot_mean.pdf",
+            f"{OUTPUT_DIR}/plink/ld_decay_plot_per_dist.pdf",
+            f"{OUTPUT_DIR}/sfs/sfs_nuc_density_minor_alleles.pdf",
+            f"{OUTPUT_DIR}/sfs/sfs_nuc_density_all_alleles.pdf",
+            f"{OUTPUT_DIR}/sfs/sfs_nuc_sfs.csv"
+        ] if not ALIGN_GENOMES else []),
         *([  # simulation-specific outputs, only when simulated: true
             f"{OUTPUT_DIR}/gene_freq/gene_frequencies_frequency_dist.pdf",
             f"{OUTPUT_DIR}/gene_freq/gene_frequencies_distribution.csv",
@@ -132,202 +138,200 @@ rule all:
         *([f"{OUTPUT_DIR}/synteny/synteny_plot.pdf"] if not IS_SIMULATED and PLOT_SV else []),
         *([f"{OUTPUT_DIR}/dfe/dfe_plot.pdf", f"{OUTPUT_DIR}/dfe/final_DFE_plot_split.pdf", f"{OUTPUT_DIR}/dfe/final_DFE_plot_total.pdf",] if HAS_DFE_CSV else []),
         
+if ALIGN_GENOMES:
+    rule index_reference:
+        input:
+            REFERENCE_FASTA
+        output:
+            MINIMAP2_INDEX
+        conda:
+            "envs/alignment.yaml"
+        shell:
+            "minimap2 -d {output} {input}"
+
+    rule faidx_reference:
+        input:
+            REFERENCE_FASTA
+        output:
+            REFERENCE_FAI
+        conda:
+            "envs/alignment.yaml"
+        shell:
+            "samtools faidx {input}"
 
 
-rule index_reference:
-    input:
-        REFERENCE_FASTA
-    output:
-        MINIMAP2_INDEX
-    conda:
-        "envs/alignment.yaml"
-    shell:
-        "minimap2 -d {output} {input}"
+    rule align_sample:
+        input:
+            ref_index=MINIMAP2_INDEX,
+            ref=REFERENCE_FASTA,
+            genome=lambda wc: resolve_sample_genome(wc.sample),
+        output:
+            paf=f"{OUTPUT_DIR}/alignment/{{sample}}.paf.gz",
+        threads: 1
+        params:
+            preset=config.get("minimap2_preset", "asm5"),
+        log:
+            f"{OUTPUT_DIR}/logs/alignment/{{sample}}.log"
+        conda:
+            "envs/alignment.yaml"
+        shell:
+            (
+                f"mkdir -p {OUTPUT_DIR}/alignment {OUTPUT_DIR}/logs/alignment && "
+                "minimap2 -c --cs -x {params.preset} -t {threads} {input.ref_index} {input.genome} 2> {log} | "
+                "sort -k6,6 -k8,8n | bgzip > {output.paf}"
+            )
 
 
-rule faidx_reference:
-    input:
-        REFERENCE_FASTA
-    output:
-        REFERENCE_FAI
-    conda:
-        "envs/alignment.yaml"
-    shell:
-        "samtools faidx {input}"
+    rule call_variants_paftools:
+        input:
+            paf=f"{OUTPUT_DIR}/alignment/{{sample}}.paf.gz",
+            ref=REFERENCE_FASTA,
+            fai=REFERENCE_FAI,
+        output:
+            vcf=f"{OUTPUT_DIR}/variants/per_sample/{{sample}}.vcf.gz",
+            tbi=f"{OUTPUT_DIR}/variants/per_sample/{{sample}}.vcf.gz.tbi",
+        params:
+            preset=config.get("paftools_preset", "-l 50 -L 50"),
+        conda:
+            "envs/alignment.yaml"
+        shell:
+            (
+                f"mkdir -p {OUTPUT_DIR}/variants/per_sample && "
+                "gzip -cd {input.paf} | paftools.js call {params.preset} -s {wildcards.sample} -f {input.ref} - | "
+                "bgzip > {output.vcf} && "
+                "tabix -p vcf {output.vcf}"
+            )
 
 
-rule align_sample:
-    input:
-        ref_index=MINIMAP2_INDEX,
-        ref=REFERENCE_FASTA,
-        genome=lambda wc: resolve_sample_genome(wc.sample),
-    output:
-        paf=f"{OUTPUT_DIR}/alignment/{{sample}}.paf.gz",
-    threads: 1
-    params:
-        preset=config.get("minimap2_preset", "asm5"),
-    log:
-        f"{OUTPUT_DIR}/logs/alignment/{{sample}}.log"
-    conda:
-        "envs/alignment.yaml"
-    shell:
-        (
-            f"mkdir -p {OUTPUT_DIR}/alignment {OUTPUT_DIR}/logs/alignment && "
-            "minimap2 -c --cs -x {params.preset} -t {threads} {input.ref_index} {input.genome} 2> {log} | "
-            "sort -k6,6 -k8,8n | bgzip > {output.paf}"
-        )
+    rule merge_vcfs:
+        input:
+            vcfs=expand(f"{OUTPUT_DIR}/variants/per_sample/{{sample}}.vcf.gz", sample=SAMPLES),
+            tbis=expand(f"{OUTPUT_DIR}/variants/per_sample/{{sample}}.vcf.gz.tbi", sample=SAMPLES),
+        output:
+            vcf=f"{OUTPUT_DIR}/variants/raw_variants.vcf.gz",
+            tbi=f"{OUTPUT_DIR}/variants/raw_variants.vcf.gz.tbi",
+        params:
+            sample_dir=f"{OUTPUT_DIR}/variants/per_sample",
+        conda:
+            "envs/variants.yaml"
+        shell:
+            (
+                f"mkdir -p {OUTPUT_DIR}/variants && "
+                "sample_dir={params.sample_dir:q} && "
+                "vcf_list=$sample_dir/sample_vcf_list.txt && "
+                "trap 'rm -f \"$vcf_list\"' EXIT && "
+                "ls -1 \"$sample_dir\" | awk -v dir=\"$sample_dir/\" '/[.]vcf[.]gz$/ {{print dir $0}}' > \"$vcf_list\" && "
+                "bcftools merge --force-samples -Oz -o {output.vcf:q} -l \"$vcf_list\" && "
+                "tabix -p vcf {output.vcf}"
+            )
 
 
-rule call_variants_paftools:
-    input:
-        paf=f"{OUTPUT_DIR}/alignment/{{sample}}.paf.gz",
-        ref=REFERENCE_FASTA,
-        fai=REFERENCE_FAI,
-    output:
-        vcf=f"{OUTPUT_DIR}/variants/per_sample/{{sample}}.vcf.gz",
-        tbi=f"{OUTPUT_DIR}/variants/per_sample/{{sample}}.vcf.gz.tbi",
-    params:
-        preset=config.get("paftools_preset", "-l 50 -L 50"),
-    conda:
-        "envs/alignment.yaml"
-    shell:
-        (
-            f"mkdir -p {OUTPUT_DIR}/variants/per_sample && "
-            "gzip -cd {input.paf} | paftools.js call {params.preset} -s {wildcards.sample} -f {input.ref} - | "
-            "bgzip > {output.vcf} && "
-            "tabix -p vcf {output.vcf}"
-        )
+    rule filter_variants:
+        input:
+            vcf=f"{OUTPUT_DIR}/variants/raw_variants.vcf.gz",
+            tbi=f"{OUTPUT_DIR}/variants/raw_variants.vcf.gz.tbi",
+        output:
+            vcf=f"{OUTPUT_DIR}/variants/filtered_variants.vcf.gz",
+            tbi=f"{OUTPUT_DIR}/variants/filtered_variants.vcf.gz.tbi",
+        params:
+            min_quality=config.get("variant_calling_min_quality", 30),
+        conda:
+            "envs/variants.yaml"
+        shell:
+            (
+                f"bcftools filter -i 'QUAL>={params.min_quality}' -Oz -o {output.vcf} {input.vcf} && "
+                f"tabix -p vcf {output.vcf}"
+            )
 
 
-rule merge_vcfs:
-    input:
-        vcfs=expand(f"{OUTPUT_DIR}/variants/per_sample/{{sample}}.vcf.gz", sample=SAMPLES),
-        tbis=expand(f"{OUTPUT_DIR}/variants/per_sample/{{sample}}.vcf.gz.tbi", sample=SAMPLES),
-    output:
-        vcf=f"{OUTPUT_DIR}/variants/raw_variants.vcf.gz",
-        tbi=f"{OUTPUT_DIR}/variants/raw_variants.vcf.gz.tbi",
-    params:
-        sample_dir=f"{OUTPUT_DIR}/variants/per_sample",
-    conda:
-        "envs/variants.yaml"
-    shell:
-        (
-            f"mkdir -p {OUTPUT_DIR}/variants && "
-            "sample_dir={params.sample_dir:q} && "
-            "vcf_list=$sample_dir/sample_vcf_list.txt && "
-            "trap 'rm -f \"$vcf_list\"' EXIT && "
-            "ls -1 \"$sample_dir\" | awk -v dir=\"$sample_dir/\" '/[.]vcf[.]gz$/ {{print dir $0}}' > \"$vcf_list\" && "
-            "bcftools merge --force-samples -Oz -o {output.vcf:q} -l \"$vcf_list\" && "
-            "tabix -p vcf {output.vcf}"
-        )
+    rule fill_ref_genotypes:
+        input:
+            vcf=f"{OUTPUT_DIR}/variants/filtered_variants.vcf.gz",
+            tbi=f"{OUTPUT_DIR}/variants/filtered_variants.vcf.gz.tbi",
+        output:
+            vcf=f"{OUTPUT_DIR}/variants/filtered_variants_refgt.vcf.gz",
+            tbi=f"{OUTPUT_DIR}/variants/filtered_variants_refgt.vcf.gz.tbi",
+        conda:
+            "envs/variants.yaml"
+        shell:
+            (
+                "bcftools view -e 'COUNT(GT=\"mis\")=N_SAMPLES' {input.vcf} | "
+                "bcftools +setGT -- -t . -n 0 | "
+                "bgzip > {output.vcf} && "
+                "tabix -p vcf {output.vcf}"
+            )
 
 
-rule filter_variants:
-    input:
-        vcf=f"{OUTPUT_DIR}/variants/raw_variants.vcf.gz",
-        tbi=f"{OUTPUT_DIR}/variants/raw_variants.vcf.gz.tbi",
-    output:
-        vcf=f"{OUTPUT_DIR}/variants/filtered_variants.vcf.gz",
-        tbi=f"{OUTPUT_DIR}/variants/filtered_variants.vcf.gz.tbi",
-    params:
-        min_quality=config.get("variant_calling_min_quality", 30),
-    conda:
-        "envs/variants.yaml"
-    shell:
-        (
-            f"bcftools filter -i 'QUAL>={params.min_quality}' -Oz -o {output.vcf} {input.vcf} && "
-            f"tabix -p vcf {output.vcf}"
-        )
+    rule plink_ld_decay:
+        input:
+            vcf=f"{OUTPUT_DIR}/variants/filtered_variants_refgt.vcf.gz",
+            tbi=f"{OUTPUT_DIR}/variants/filtered_variants_refgt.vcf.gz.tbi",
+        output:
+            f"{OUTPUT_DIR}/plink/ld_decay.ld"
+        threads: 40
+        params:
+            out_prefix=f"{OUTPUT_DIR}/plink/ld_decay",
+            ld_window=config.get("plink_ld_window", 99999),
+            ld_window_kb=config.get("plink_ld_window_kb", 1000),
+            mac=config.get("plink_minimum_allele_count", 2),
+            out_dir=f"{OUTPUT_DIR}/plink",
+        conda:
+            "envs/plink.yaml"
+        shell:
+            # LD is computed per population (pop_<N>_gen_...); other sample names go to population 0.
+            # Per-population results are merged into one .ld file with an extra POP column.
+            """
+            mkdir -p {params.out_dir}
+            bcftools query -l {input.vcf} | while read s; do
+                p=$(echo "$s" | sed -nE 's/^pop_([0-9]+)_gen_.*/\\1/p')
+                echo "${{p:-0}} $s"
+            done > {params.out_prefix}_sample_pops.txt
+            rm -f {output}
+            for pop in $(cut -d' ' -f1 {params.out_prefix}_sample_pops.txt | sort -un); do
+                awk -v p=$pop '$1==p {{print $2, $2}}' {params.out_prefix}_sample_pops.txt > {params.out_prefix}_pop_$pop.keep
+                plink --threads {threads} --vcf {input.vcf} --double-id --allow-extra-chr --memory 8000 \\
+                    --keep {params.out_prefix}_pop_$pop.keep \\
+                    --mac {params.mac} --r2 --ld-window {params.ld_window} --ld-window-kb {params.ld_window_kb} \\
+                    --ld-window-r2 0 --out {params.out_prefix}_pop_$pop
+                awk -v p=$pop -v h=$([ -s {output} ] && echo 0 || echo 1) 'NR==1 {{if (h) print $0, "POP"; next}} {{print $0, p}}' \\
+                    {params.out_prefix}_pop_$pop.ld >> {output}
+            done
+            """
 
 
-rule fill_ref_genotypes:
-    input:
-        vcf=f"{OUTPUT_DIR}/variants/filtered_variants.vcf.gz",
-        tbi=f"{OUTPUT_DIR}/variants/filtered_variants.vcf.gz.tbi",
-    output:
-        vcf=f"{OUTPUT_DIR}/variants/filtered_variants_refgt.vcf.gz",
-        tbi=f"{OUTPUT_DIR}/variants/filtered_variants_refgt.vcf.gz.tbi",
-    conda:
-        "envs/variants.yaml"
-    shell:
-        (
-            "bcftools view -e 'COUNT(GT=\"mis\")=N_SAMPLES' {input.vcf} | "
-            "bcftools +setGT -- -t . -n 0 | "
-            "bgzip > {output.vcf} && "
-            "tabix -p vcf {output.vcf}"
-        )
+    rule plink_ld_plots:
+        input:
+            ld=f"{OUTPUT_DIR}/plink/ld_decay.ld",
+            fai=REFERENCE_FAI,
+        output:
+            heatmap=f"{OUTPUT_DIR}/plink/ld_heatmap.pdf",
+            decay_mean=f"{OUTPUT_DIR}/plink/ld_decay_plot_mean.pdf",
+            decay_per_dist=f"{OUTPUT_DIR}/plink/ld_decay_plot_per_dist.pdf"
+        params:
+            script=PLINK_PLOT_SCRIPT,
+            out_dir=f"{OUTPUT_DIR}/plink",
+        conda:
+            "envs/simulated.yaml"
+        shell:
+            "Rscript {params.script} {input.ld} {params.out_dir} {input.fai}"
 
-
-rule plink_ld_decay:
-    input:
-        vcf=f"{OUTPUT_DIR}/variants/filtered_variants_refgt.vcf.gz",
-        tbi=f"{OUTPUT_DIR}/variants/filtered_variants_refgt.vcf.gz.tbi",
-    output:
-        f"{OUTPUT_DIR}/plink/ld_decay.ld"
-    threads: 40
-    params:
-        out_prefix=f"{OUTPUT_DIR}/plink/ld_decay",
-        ld_window=config.get("plink_ld_window", 99999),
-        ld_window_kb=config.get("plink_ld_window_kb", 1000),
-        mac=config.get("plink_minimum_allele_count", 2),
-        out_dir=f"{OUTPUT_DIR}/plink",
-    conda:
-        "envs/plink.yaml"
-    shell:
-        # LD is computed per population (pop_<N>_gen_...); other sample names go to population 0.
-        # Per-population results are merged into one .ld file with an extra POP column.
-        """
-        mkdir -p {params.out_dir}
-        bcftools query -l {input.vcf} | while read s; do
-            p=$(echo "$s" | sed -nE 's/^pop_([0-9]+)_gen_.*/\\1/p')
-            echo "${{p:-0}} $s"
-        done > {params.out_prefix}_sample_pops.txt
-        rm -f {output}
-        for pop in $(cut -d' ' -f1 {params.out_prefix}_sample_pops.txt | sort -un); do
-            awk -v p=$pop '$1==p {{print $2, $2}}' {params.out_prefix}_sample_pops.txt > {params.out_prefix}_pop_$pop.keep
-            plink --threads {threads} --vcf {input.vcf} --double-id --allow-extra-chr --memory 8000 \\
-                --keep {params.out_prefix}_pop_$pop.keep \\
-                --mac {params.mac} --r2 --ld-window {params.ld_window} --ld-window-kb {params.ld_window_kb} \\
-                --ld-window-r2 0 --out {params.out_prefix}_pop_$pop
-            awk -v p=$pop -v h=$([ -s {output} ] && echo 0 || echo 1) 'NR==1 {{if (h) print $0, "POP"; next}} {{print $0, p}}' \\
-                {params.out_prefix}_pop_$pop.ld >> {output}
-        done
-        """
-
-
-rule plink_ld_plots:
-    input:
-        ld=f"{OUTPUT_DIR}/plink/ld_decay.ld",
-        fai=REFERENCE_FAI,
-    output:
-        heatmap=f"{OUTPUT_DIR}/plink/ld_heatmap.pdf",
-        decay_mean=f"{OUTPUT_DIR}/plink/ld_decay_plot_mean.pdf",
-        decay_per_dist=f"{OUTPUT_DIR}/plink/ld_decay_plot_per_dist.pdf"
-    params:
-        script=PLINK_PLOT_SCRIPT,
-        out_dir=f"{OUTPUT_DIR}/plink",
-    conda:
-        "envs/simulated.yaml"
-    shell:
-        "Rscript {params.script} {input.ld} {params.out_dir} {input.fai}"
-
-rule sfs_nuc_plot:
-    input:
-        vcf=f"{OUTPUT_DIR}/variants/filtered_variants_refgt.vcf.gz",
-        tbi=f"{OUTPUT_DIR}/variants/filtered_variants_refgt.vcf.gz.tbi",
-    output:
-        minor_pdf=f"{OUTPUT_DIR}/sfs/sfs_nuc_density_minor_alleles.pdf",
-        both_pdf=f"{OUTPUT_DIR}/sfs/sfs_nuc_density_all_alleles.pdf",
-        csv=f"{OUTPUT_DIR}/sfs/sfs_nuc_sfs.csv",
-    params:
-        script=SFS_NUC_SCRIPT,
-        out_prefix=f"{OUTPUT_DIR}/sfs/sfs_nuc",
-        gff=REFERENCE_GFF,
-    conda:
-        "envs/sfs_nuc.yaml"
-    shell:
-        f"mkdir -p {OUTPUT_DIR}/sfs && "
-        "Rscript {params.script} {input.vcf} {params.out_prefix}"
+    rule sfs_nuc_plot:
+        input:
+            vcf=f"{OUTPUT_DIR}/variants/filtered_variants_refgt.vcf.gz",
+            tbi=f"{OUTPUT_DIR}/variants/filtered_variants_refgt.vcf.gz.tbi",
+        output:
+            minor_pdf=f"{OUTPUT_DIR}/sfs/sfs_nuc_density_minor_alleles.pdf",
+            both_pdf=f"{OUTPUT_DIR}/sfs/sfs_nuc_density_all_alleles.pdf",
+            csv=f"{OUTPUT_DIR}/sfs/sfs_nuc_sfs.csv",
+        params:
+            script=SFS_NUC_SCRIPT,
+            out_prefix=f"{OUTPUT_DIR}/sfs/sfs_nuc",
+            gff=REFERENCE_GFF,
+        conda:
+            "envs/sfs_nuc.yaml"
+        shell:
+            f"mkdir -p {OUTPUT_DIR}/sfs && "
+            "Rscript {params.script} {input.vcf} {params.out_prefix}"
 
 if PLOT_HAPLOTYPES:
     rule plot_haplotypes:

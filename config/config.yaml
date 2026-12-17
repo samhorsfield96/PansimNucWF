@@ -30,6 +30,7 @@ simulated: true
 haplotypes_top_n: 5    # top N haplotypes to retain in haplotype plots (0 = keep all)
 
 # plotting of specific outputs
+align_genomes: true
 plot_SVs: false
 plot_TEs: false
 plot_gene_dists: false
