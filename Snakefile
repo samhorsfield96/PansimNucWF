@@ -25,12 +25,13 @@ PLOT_SV = config.get("plot_SVs", False)
 PLOT_PEGAS = config.get("plot_pegas", False)
 PLOT_TEs = config.get("plot_TEs", False)
 PLOT_GENE_DISTS = config.get("plot_gene_dists", False)
+PLOT_GENE_FREQ = config.get("plot_gene_freq", False)
 PLOT_HAPLOTYPES = config.get("plot_haplotypes", False)
 DFE_CSV = f"{GENOME_DIR}/selection_samples.csv"
 HAS_DFE_CSV = IS_SIMULATED and Path(DFE_CSV).exists()
 
 # need to update values if ALIGN_GENOMES is false
-if !ALIGN_GENOMES:
+if not ALIGN_GENOMES:
     PLOT_PEGAS = False
     PLOT_HAPLOTYPES = False
 
@@ -113,12 +114,12 @@ rule all:
             f"{OUTPUT_DIR}/sfs/sfs_nuc_density_minor_alleles.pdf",
             f"{OUTPUT_DIR}/sfs/sfs_nuc_density_all_alleles.pdf",
             f"{OUTPUT_DIR}/sfs/sfs_nuc_sfs.csv"
-        ] if not ALIGN_GENOMES else []),
+        ] if ALIGN_GENOMES else []),
         *([  # simulation-specific outputs, only when simulated: true
             f"{OUTPUT_DIR}/gene_freq/gene_frequencies_frequency_dist.pdf",
             f"{OUTPUT_DIR}/gene_freq/gene_frequencies_distribution.csv",
             f"{OUTPUT_DIR}/gene_freq/gene_frequencies_per_gene.csv"
-        ] if IS_SIMULATED else []),
+        ] if IS_SIMULATED and PLOT_GENE_FREQ else []),
         *([f"{OUTPUT_DIR}/haplotypes/haplotypes_haplotype_summary.csv",
            f"{OUTPUT_DIR}/haplotypes/haplotypes_haplotype_freq.pdf",
            f"{OUTPUT_DIR}/haplotypes/haplotypes_haplotype_composition.pdf",
@@ -375,23 +376,24 @@ if PLOT_PEGAS:
             f"mkdir -p {OUTPUT_DIR}/pegas && Rscript {{params.script}} {{input.vcf}} {{output.tsv}} {{params.pdf}} {params.recombination_threshold}"
 
 if IS_SIMULATED:
-    rule plot_gene_freq:
-        output:
-            plot=f"{OUTPUT_DIR}/gene_freq/gene_frequencies_frequency_dist.pdf",
-            full_csv=f"{OUTPUT_DIR}/gene_freq/gene_frequencies_distribution.csv",
-            gene_csv=f"{OUTPUT_DIR}/gene_freq/gene_frequencies_per_gene.csv"
-        params:
-            script=PLOT_GENE_FREQ_SCRIPT,
-            gff_dir=GENOME_DIR,
-            output_dir=f"{OUTPUT_DIR}/gene_freq",
-            final_generation_flag="--final-generation" if FINAL_GENERATION_ONLY else "",
-        conda:
-            "envs/simulated.yaml"
-        shell:
-            (
-                f"mkdir -p {params.output_dir} && "
-                    "Rscript {params.script} {params.gff_dir} {params.output_dir} {params.final_generation_flag}"
-            )
+    if PLOT_GENE_FREQ:
+        rule plot_gene_freq:
+            output:
+                plot=f"{OUTPUT_DIR}/gene_freq/gene_frequencies_frequency_dist.pdf",
+                full_csv=f"{OUTPUT_DIR}/gene_freq/gene_frequencies_distribution.csv",
+                gene_csv=f"{OUTPUT_DIR}/gene_freq/gene_frequencies_per_gene.csv"
+            params:
+                script=PLOT_GENE_FREQ_SCRIPT,
+                gff_dir=GENOME_DIR,
+                output_dir=f"{OUTPUT_DIR}/gene_freq",
+                final_generation_flag="--final-generation" if FINAL_GENERATION_ONLY else "",
+            conda:
+                "envs/simulated.yaml"
+            shell:
+                (
+                    f"mkdir -p {params.output_dir} && "
+                        "Rscript {params.script} {params.gff_dir} {params.output_dir} {params.final_generation_flag}"
+                )
 
     if PLOT_TEs:
         rule plot_te_copy_numbers:
